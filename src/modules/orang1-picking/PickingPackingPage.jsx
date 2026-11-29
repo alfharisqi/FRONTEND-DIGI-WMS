@@ -226,12 +226,13 @@ function CandidateChecklist({ lines, loaded, selected, setSelected, disabled, ra
   );
 }
 
-function OrderDialog({ order, close, onScan, onReload, needsReload, notify }) {
+function OrderDialog({ order, close, onScan, onReload, needsReload, notify, simulationMode = true }) {
   const dialog = useRef(null), inFlight = useRef(false);
   const candidateRequest = useRef(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   const [selection, setSelection] = useState([]);
+  const [hardwareEpc, setHardwareEpc] = useState('');
   const [candidates, setCandidates] = useState({ lines: null, loading: true, error: '' });
   const [batchProgress, setBatchProgress] = useState(null);
   const [rackBoxes, setRackBoxes] = useState([]);
@@ -350,22 +351,57 @@ function OrderDialog({ order, close, onScan, onReload, needsReload, notify }) {
         </div>
         <Progress order={order} />
         {!ready && (
-          <div className="space-y-2">
-            <button type="button" className={secondary} disabled={busy || candidates.loading} onClick={reload}>Muat Ulang Stok</button>
-            {candidates.loading && <p role="status" className="text-xs text-slate-600">Memuat daftar EPC…</p>}
-            {candidates.error && <p role="alert" className="text-sm text-red-800">{candidates.error}</p>}
-            <CandidateChecklist lines={candidates.lines ?? order.lines} loaded={candidates.lines !== null}
-              selected={selection} setSelected={setSelection}
-              disabled={busy || needsReload || candidates.loading}
-              rackBoxes={rackBoxes}
-              onUnpackBox={handleUnpackBoxInPicking}
-              unpackingBoxId={unpackingBoxId} />
-            <p className="text-xs text-slate-600" aria-live="polite">{selection.length} EPC dipilih</p>
-            <button type="button" className={primary} disabled={busy || needsReload || candidates.loading || !selection.length}
-              onClick={() => submit(selection)}>
-              <ScanLine size={16} /> Validasi Scan ({selection.length} EPC)
-            </button>
-          </div>
+          simulationMode ? (
+            <div className="space-y-2">
+              <button type="button" className={secondary} disabled={busy || candidates.loading} onClick={reload}>Muat Ulang Stok</button>
+              {candidates.loading && <p role="status" className="text-xs text-slate-600">Memuat daftar EPC…</p>}
+              {candidates.error && <p role="alert" className="text-sm text-red-800">{candidates.error}</p>}
+              <CandidateChecklist lines={candidates.lines ?? order.lines} loaded={candidates.lines !== null}
+                selected={selection} setSelected={setSelection}
+                disabled={busy || needsReload || candidates.loading}
+                rackBoxes={rackBoxes}
+                onUnpackBox={handleUnpackBoxInPicking}
+                unpackingBoxId={unpackingBoxId} />
+              <p className="text-xs text-slate-600" aria-live="polite">{selection.length} EPC dipilih</p>
+              <button type="button" className={primary} disabled={busy || needsReload || candidates.loading || !selection.length}
+                onClick={() => submit(selection)}>
+                <ScanLine size={16} /> Validasi Scan ({selection.length} EPC)
+              </button>
+            </div>
+          ) : (
+            <form
+              className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const clean = hardwareEpc.trim().toUpperCase();
+                if (!clean) return;
+                await submit([clean]);
+                setHardwareEpc('');
+              }}
+            >
+              <p className="text-xs font-semibold text-emerald-800">
+                Mode Hardware Live: Pindai EPC tag barang langsung menggunakan RFID Reader.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={hardwareEpc}
+                  onChange={(e) => setHardwareEpc(e.target.value.toUpperCase())}
+                  placeholder="Scan / masukkan 24 digit EPC..."
+                  maxLength={24}
+                  disabled={busy || needsReload}
+                  className={input + ' font-mono'}
+                />
+                <button
+                  type="submit"
+                  className={primary + ' shrink-0'}
+                  disabled={busy || needsReload || !hardwareEpc.trim()}
+                >
+                  <ScanLine size={16} /> Validasi Scan
+                </button>
+              </div>
+            </form>
+          )
         )}
         {batchProgress && <p role="status" className="text-sm text-slate-600">Memvalidasi EPC {batchProgress.current}/{batchProgress.total}…</p>}
         {needsReload && <p role="alert" className="text-sm text-red-800">Data terakhir pesanan belum dapat diperiksa. Muat ulang data sebelum memvalidasi EPC lagi.</p>}
@@ -384,7 +420,7 @@ function OrderDialog({ order, close, onScan, onReload, needsReload, notify }) {
   );
 }
 
-export default function PickingPackingPage({ searchQuery = '', showNotification }) {
+export default function PickingPackingPage({ searchQuery = '', showNotification, simulationMode = true }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -642,7 +678,7 @@ export default function PickingPackingPage({ searchQuery = '', showNotification 
       )}
       {selected && dialog.mode === 'scan' && (
         <OrderDialog key={selected.id} order={selected} close={closeOrder} onScan={scan} onReload={reloadOrder}
-          needsReload={unreconciledOrders.includes(selected.id)} notify={showNotification} />
+          needsReload={unreconciledOrders.includes(selected.id)} notify={showNotification} simulationMode={simulationMode} />
       )}
       {selected && (dialog.mode === 'detail' || dialog.mode === 'packing') && (
         <PackingDetailsDialog key={`${selected.id}:${dialog.mode}`} orderId={selected.id} orderNumber={selected.order_number}

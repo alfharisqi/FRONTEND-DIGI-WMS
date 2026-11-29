@@ -244,6 +244,7 @@ export default function DashboardOverviewPage({
   mqttConnected,
   currentUser,
   showNotification,
+  simulationMode = true,
 }) {
   const [summary, setSummary] = useState(null);
   const [products, setProducts] = useState([]);
@@ -1078,7 +1079,11 @@ export default function DashboardOverviewPage({
                 <div className="rounded-lg border p-4">
                   <p className="text-xs text-muted-foreground">Broker EMQX Live</p>
                   <p className="mt-1 text-lg font-bold">
-                    {mqttConnected ? 'Terhubung (WS 8083)' : 'Mode Simulasi'}
+                    {mqttConnected
+                      ? 'Terhubung (WS 8083)'
+                      : simulationMode
+                      ? 'Mode Simulasi'
+                      : 'Terputus (Cek Broker)'}
                   </p>
                 </div>
               </CardContent>

@@ -248,7 +248,7 @@ function RfidEncoderSimulator({ sim, soundEnabled, onToggleSound, copiedEpc, onC
   );
 }
 
-export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEvent, searchQuery = '', showNotification }) {
+export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEvent, searchQuery = '', showNotification, simulationMode = true }) {
   const [products, setProducts] = useState([]), [grns, setGrns] = useState([]), [tags, setTags] = useState([]);
   const [stock, setStock] = useState({ ledger: null, racks: null });
   const [loading, setLoading] = useState(true), [loadErrors, setLoadErrors] = useState([]);
@@ -616,13 +616,19 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
           <ReceiptLineFields lines={form.lines} products={products} onChange={lines => change('lines', lines)} />
         </> : <>
           {!modal.row ? (
-            <RfidEncoderSimulator
-              sim={encoderSim}
-              soundEnabled={soundEnabled}
-              onToggleSound={() => setSoundEnabled((prev) => !prev)}
-              copiedEpc={copiedEpc}
-              onCopyEpc={copyEpc}
-            />
+            simulationMode ? (
+              <RfidEncoderSimulator
+                sim={encoderSim}
+                soundEnabled={soundEnabled}
+                onToggleSound={() => setSoundEnabled((prev) => !prev)}
+                copiedEpc={copiedEpc}
+                onCopyEpc={copyEpc}
+              />
+            ) : (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200">
+                <strong>Mode Hardware Live:</strong> Hubungkan USB/Desktop RFID Encoder fisik untuk menulis EPC ke chip tag, lalu konfirmasi registrasi.
+              </div>
+            )
           ) : (
             <div className="bg-cyan-50 p-3 rounded-xl text-xs text-cyan-800">Edit metadata / tujuan registrasi Tag RFID simulasi.</div>
           )}
@@ -642,7 +648,7 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
           <Field label="Tipe Tag"><select aria-label="Tipe Tag" required className={inputClass} value={form.type} onChange={e => change('type', e.target.value)}><option value="">Pilih tipe tag</option>{typeOptions.map(type => <option key={type} value={type}>{display(type)}</option>)}</select></Field>
           {!modal.row && <>
             <Field label="Jumlah Tag Batch (1 - 100)"><div className="flex items-center gap-2"><input type="number" min={1} max={100} required className={inputClass + ' w-28'} value={form.batch_qty ?? 1} onChange={e => change('batch_qty', e.target.value)} /><span className="text-[11px] text-slate-500">{Number(form.batch_qty) > 1 ? `Auto-generate ${form.batch_qty} EPC unik sekaligus` : 'Mode satuan (bisa isi EPC manual)'}</span></div></Field>
-            {Number(form.batch_qty || 1) <= 1 && <Field label="EPC 96-bit — 24 Digit Hexadecimal"><div className="flex gap-2"><input className={inputClass + ' font-mono min-w-0'} value={form.epc_custom} onChange={e => change('epc_custom', e.target.value.toUpperCase())} pattern="[0-9A-Fa-f]{24}" maxLength={24} placeholder="Kosongkan untuk generate di backend" /><button type="button" onClick={() => change('epc_custom', newEpc())} className={`${buttonClass} bg-slate-200`}>Generate</button></div></Field>}
+            {Number(form.batch_qty || 1) <= 1 && <Field label="EPC 96-bit — 24 Digit Hexadecimal"><div className="flex gap-2"><input className={inputClass + ' font-mono min-w-0'} value={form.epc_custom} onChange={e => change('epc_custom', e.target.value.toUpperCase())} pattern="[0-9A-Fa-f]{24}" maxLength={24} placeholder={simulationMode ? 'Kosongkan untuk generate di backend' : 'Scan EPC dari reader fisik...'} />{simulationMode && <button type="button" onClick={() => change('epc_custom', newEpc())} className={`${buttonClass} bg-slate-200`}>Generate</button>}</div></Field>}
           </>}
         </> : <>
           <p className="text-sm text-slate-600">{modal.action === 'delete' ? `Hapus produk ${modal.row.sku}? Backend akan menolak jika memiliki relasi transaksi.` : modal.action === 'verify' ? `Konfirmasi penerimaan fisik ${modal.row.po_number}? Setelah verifikasi, data penting GRN dikunci. Status RFID tetap mengikuti proses tagging.` : modal.action === 'cancel' ? `Batalkan ${modal.row.po_number}? Riwayat GRN tetap tersimpan. Penerimaan dengan transaksi stok harus melalui reversal terotorisasi.` : modal.action === 'replace' ? `Ganti EPC simulasi ${modal.row.epc} sebelum Putaway. EPC lama dan alasannya tersimpan.` : `Tandai EPC ${modal.row.epc} sebagai DAMAGED? EPC dan seluruh riwayat tetap disimpan.`}</p>

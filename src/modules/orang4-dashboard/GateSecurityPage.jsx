@@ -12,6 +12,7 @@ export default function GateSecurityPage({
   mqttConnected,
   currentUser,
   showNotification,
+  simulationMode = true,
 }) {
   // State Utama
   const [gatePasses, setGatePasses] = useState([]);
@@ -453,17 +454,19 @@ export default function GateSecurityPage({
             <Plus className="h-4 w-4" />
             Terbitkan Gate Pass
           </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            onClick={handleTriggerAlarmBreach}
-            disabled={simulatingBreach}
-            title="Simulasikan Barang Tanpa Izin Melintas Portal"
-          >
-            <ShieldAlert className="h-4 w-4" />
-            {simulatingBreach ? 'Memproses...' : 'Uji Alarm Breach'}
-          </Button>
+          {simulationMode && (
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={handleTriggerAlarmBreach}
+              disabled={simulatingBreach}
+              title="Simulasikan Barang Tanpa Izin Melintas Portal"
+            >
+              <ShieldAlert className="h-4 w-4" />
+              {simulatingBreach ? 'Memproses...' : 'Uji Alarm Breach'}
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -605,7 +608,8 @@ export default function GateSecurityPage({
               )}
             </div>
 
-            {/* Kolom Kanan: Uji Barang di Rak (Belum Bayar / Belum Packing -> Akan Bunyi Alarm!) */}
+            {/* Kolom Kanan: Uji Barang di Rak (Hanya tampil pada Mode Simulasi) */}
+            {simulationMode && (
             <div className="p-4 rounded-2xl bg-rose-50/60 border border-rose-200 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -663,6 +667,7 @@ export default function GateSecurityPage({
                 </div>
               )}
             </div>
+            )}
           </div>
 
           {/* Input Scanner Manual */}

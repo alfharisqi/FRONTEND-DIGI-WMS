@@ -9,6 +9,7 @@ export default function StockOpnamePage({
   activeMenu = 'rfid-opname',
   lastEvent,
   showNotification,
+  simulationMode = true,
 }) {
   const [products, setProducts] = useState([]);
   const [selectedZone, setSelectedZone] = useState('');
@@ -516,36 +517,44 @@ if (selectedApprovalSession.status !== 'COMPLETED_PENDING_APPROVAL') {
                 </h2>
               </div>
               <p className="text-sm text-muted-foreground mt-0.5">
-                Mode demo memakai EPC contoh dan progres animasi. Untuk audit fisik, scan tag dari aplikasi handheld.
+                {simulationMode
+                  ? 'Mode demo memakai EPC contoh dan progres animasi. Untuk audit fisik, scan tag dari aplikasi handheld.'
+                  : 'Mode Hardware Live: Pindai tag menggunakan perangkat Handheld RFID Reader untuk mengirim hasil opname.'}
               </p>
             </div>
           </div>
-          <div className="flex items-center space-x-3">
-            <select
-              value={selectedZone}
-              onChange={(e) => setSelectedZone(e.target.value)}
-              disabled={zonesLoading || opnameZones.length === 0 || scanning}
-              className="px-3.5 py-2.5 bg-muted/50 border border-border rounded-xl text-sm font-medium focus:outline-none"
-            >
-              {zonesLoading && <option value="">Memuat zona...</option>}
-              {!zonesLoading && opnameZones.length === 0 && (
-                <option value="">Zona tidak tersedia</option>
-              )}
-              {opnameZones.map((zone) => (
-                <option key={zone.code} value={zone.code}>
-                  Zona {zone.code} · {zone.totalExpected} item{zone.label ? ` · ${zone.label}` : ''}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={runHandheldOpnameSimulation}
-              disabled={scanning || zonesLoading || !selectedZone}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-sm font-semibold shadow-md shadow-emerald-600/20 transition-all flex items-center space-x-2"
-            >
-              <span>📡</span>
-              <span>{scanning ? 'Menjalankan demo...' : 'Jalankan Simulasi Demo'}</span>
-            </button>
-          </div>
+          {simulationMode ? (
+            <div className="flex items-center space-x-3">
+              <select
+                value={selectedZone}
+                onChange={(e) => setSelectedZone(e.target.value)}
+                disabled={zonesLoading || opnameZones.length === 0 || scanning}
+                className="px-3.5 py-2.5 bg-muted/50 border border-border rounded-xl text-sm font-medium focus:outline-none"
+              >
+                {zonesLoading && <option value="">Memuat zona...</option>}
+                {!zonesLoading && opnameZones.length === 0 && (
+                  <option value="">Zona tidak tersedia</option>
+                )}
+                {opnameZones.map((zone) => (
+                  <option key={zone.code} value={zone.code}>
+                    Zona {zone.code} · {zone.totalExpected} item{zone.label ? ` · ${zone.label}` : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={runHandheldOpnameSimulation}
+                disabled={scanning || zonesLoading || !selectedZone}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-sm font-semibold shadow-md shadow-emerald-600/20 transition-all flex items-center space-x-2"
+              >
+                <span>📡</span>
+                <span>{scanning ? 'Menjalankan demo...' : 'Jalankan Simulasi Demo'}</span>
+              </button>
+            </div>
+          ) : (
+            <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+              Hardware Live · Menunggu Scan Handheld
+            </Badge>
+          )}
         </div>
 
         {/* Handheld Reader Live Status Widget */}
@@ -904,38 +913,49 @@ if (selectedApprovalSession.status !== 'COMPLETED_PENDING_APPROVAL') {
           </div>
 
           {/* Interactive Simulation Test Bench */}
-          <div className="w-full lg:w-96 bg-slate-950/70 p-5 rounded-2xl border border-slate-800">
-            <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">
-              🎮 Uji Coba Lapangan (Simulator)
-            </h4>
-            <div className="space-y-2.5">
-              <button
-                onClick={() => testGateSimulation('authorized')}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center justify-between transition-all"
-              >
-                <span>✅ Barang Keluar SAH (Gate Pass)</span>
-                <span className="text-[10px] bg-emerald-800 px-2 py-0.5 rounded">Hijau</span>
-              </button>
+          {simulationMode ? (
+            <div className="w-full lg:w-96 bg-slate-950/70 p-5 rounded-2xl border border-slate-800">
+              <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">
+                🎮 Uji Coba Lapangan (Simulator)
+              </h4>
+              <div className="space-y-2.5">
+                <button
+                  onClick={() => testGateSimulation('authorized')}
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center justify-between transition-all"
+                >
+                  <span>✅ Barang Keluar SAH (Gate Pass)</span>
+                  <span className="text-[10px] bg-emerald-800 px-2 py-0.5 rounded">Hijau</span>
+                </button>
 
-              <button
-                onClick={() => testGateSimulation('unauthorized')}
-                className="w-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center justify-between shadow-lg shadow-rose-600/30 transition-all"
-              >
-                <span>⚠️ Barang Keluar ILEGAL (Pencurian)</span>
-                <span className="text-[10px] bg-rose-800 px-2 py-0.5 rounded font-bold">
-                  ALARM SIRINE
-                </span>
-              </button>
+                <button
+                  onClick={() => testGateSimulation('unauthorized')}
+                  className="w-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center justify-between shadow-lg shadow-rose-600/30 transition-all"
+                >
+                  <span>⚠️ Barang Keluar ILEGAL (Pencurian)</span>
+                  <span className="text-[10px] bg-rose-800 px-2 py-0.5 rounded font-bold">
+                    ALARM SIRINE
+                  </span>
+                </button>
 
-              <button
-                onClick={() => testGateSimulation('crossread')}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center justify-between transition-all"
-              >
-                <span>🛡️ Filter Cross-Read (Rak Dekat Pintu)</span>
-                <span className="text-[10px] bg-slate-700 px-2 py-0.5 rounded">RSSI Redam</span>
-              </button>
+                <button
+                  onClick={() => testGateSimulation('crossread')}
+                  className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold py-2.5 px-4 rounded-xl flex items-center justify-between transition-all"
+                >
+                  <span>🛡️ Filter Cross-Read (Rak Dekat Pintu)</span>
+                  <span className="text-[10px] bg-slate-700 px-2 py-0.5 rounded">RSSI Redam</span>
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="w-full lg:w-96 bg-slate-950/70 p-5 rounded-2xl border border-emerald-500/30 space-y-2">
+              <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+                📡 Portal Gate Hardware Live
+              </h4>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Mode simulasi dinonaktifkan. Pembacaan antena portal gerbang dipicu secara otomatis melalui sensor RFID fisik &amp; broker EMQX MQTT.
+              </p>
+            </div>
+          )}
         </div>
       </div>
 

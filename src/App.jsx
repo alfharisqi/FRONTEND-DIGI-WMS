@@ -28,6 +28,7 @@ import {
   RefreshCw,
   Boxes,
   BookOpen,
+  FlaskConical,
 } from 'lucide-react';
 import { toast as sonnerToast } from 'sonner';
 import { createMqttSubscription } from './config/mqttClient';
@@ -117,6 +118,33 @@ export default function App() {
   const [showHealthModal, setShowHealthModal] = useState(false);
   const [healthData, setHealthData] = useState(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
+  const [simulationMode, setSimulationMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('digiwms_simulation_mode');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleSimulationMode = () => {
+    if (!isAdminOrSupervisor) return;
+    setSimulationMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('digiwms_simulation_mode', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      showNotification(
+        next
+          ? 'Mode Simulasi diaktifkan. Alat bantu demo & simulasi scan ditampilkan.'
+          : 'Mode Hardware Live diaktifkan. Fitur simulasi disembunyikan.',
+        next ? 'info' : 'success'
+      );
+      return next;
+    });
+  };
 
   const defaultCategories = [
     'Aksesoris Komputer',
@@ -339,6 +367,7 @@ export default function App() {
           mqttConnected={mqttConnected}
           currentUser={currentUser}
           showNotification={showNotification}
+          simulationMode={simulationMode}
         />
       );
     }
@@ -351,6 +380,7 @@ export default function App() {
           mqttConnected={mqttConnected}
           currentUser={currentUser}
           showNotification={showNotification}
+          simulationMode={simulationMode}
         />
       );
     }
@@ -362,6 +392,7 @@ export default function App() {
           lastEvent={lastEvent}
           searchQuery={globalSearch}
           showNotification={showNotification}
+          simulationMode={simulationMode}
         />
       );
     }
@@ -382,6 +413,7 @@ export default function App() {
         <PickingPackingPage
           searchQuery={globalSearch}
           showNotification={showNotification}
+          simulationMode={simulationMode}
         />
       );
     }
@@ -403,12 +435,13 @@ export default function App() {
           activeMenu={activeTab}
           lastEvent={lastEvent}
           showNotification={showNotification}
+          simulationMode={simulationMode}
         />
       );
     }
 
     if (activeTab === 'pos') {
-      return <PosPage />;
+      return <PosPage simulationMode={simulationMode} />;
     }
 
     if (activeTab === 'retur') {
@@ -545,6 +578,47 @@ export default function App() {
                 </kbd>
               </Button>
             </div>
+
+            {isAdminOrSupervisor ? (
+              <Button
+                type="button"
+                variant={simulationMode ? 'secondary' : 'outline'}
+                size="sm"
+                onClick={toggleSimulationMode}
+                title={
+                  simulationMode
+                    ? 'Mode Simulasi aktif. Klik untuk beralih ke Mode Hardware Live'
+                    : 'Mode Hardware Live aktif. Klik untuk mengaktifkan Mode Simulasi'
+                }
+                className={`h-8 text-xs gap-1.5 ${
+                  simulationMode
+                    ? 'border border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300'
+                    : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+                }`}
+              >
+                {simulationMode ? (
+                  <>
+                    <FlaskConical className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Simulasi: ON</span>
+                  </>
+                ) : (
+                  <>
+                    <Radio className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Hardware Live</span>
+                  </>
+                )}
+              </Button>
+            ) : (
+              simulationMode && (
+                <Badge
+                  variant="outline"
+                  className="h-7 gap-1 border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-700 dark:text-amber-300"
+                >
+                  <FlaskConical className="h-3 w-3" />
+                  <span className="hidden sm:inline">Mode Simulasi</span>
+                </Badge>
+              )
+            )}
 
             {!isSecurityReadOnly && (
               <Button

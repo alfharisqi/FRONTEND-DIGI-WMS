@@ -7,7 +7,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
-export default function PosPage({ showNotification }) {
+export default function PosPage({ showNotification, simulationMode = true }) {
   const [products, setProducts] = useState([]);
   // Pulihkan draft keranjang saat halaman POS dibuka kembali dalam tab yang sama.
   const [cart, setCart] = useState(() => {
@@ -862,7 +862,9 @@ const handleCheckout = async () => {
                     Pemindaian RFID
                   </h3>
                   <p className="text-xs text-blue-600">
-                    Masukkan EPC atau gunakan simulasi scanner RFID
+                    {simulationMode
+                      ? 'Masukkan EPC atau gunakan simulasi scanner RFID'
+                      : 'Mode Hardware Live: Tempelkan tag ke Desktop RFID Reader kasir (MQTT Live Scan)'}
                   </p>
                 </div>
               </div>
