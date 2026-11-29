@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Package, Plus, RefreshCw, Tag, Truck } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Package, Plus, Radio, RefreshCw, Tag, Truck, Volume2, VolumeX, Wifi } from 'lucide-react';
 import { inboundRequest, newEpc, newSku, normalizeTag, productForm, receivedLines, selectedProductId, tagTypeDetailField } from './api';
 import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
@@ -74,6 +74,180 @@ function Modal({ title, children, close, busy }) {
   </div>;
 }
 
+const initialEncoderSim = () => ({
+  status: 'idle',
+  total: 0,
+  current: 0,
+  rssi: -42,
+  logs: [],
+  encodedTags: [],
+});
+
+function playEncoderBeep(type = 'ok') {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type === 'ok' ? 'sine' : 'sawtooth';
+    osc.frequency.setValueAtTime(type === 'ok' ? 1320 : 380, ctx.currentTime);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.085);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.09);
+    osc.onended = () => ctx.close().catch(() => {});
+  } catch {
+    // Abaikan jika browser memblokir AudioContext
+  }
+}
+
+function RfidEncoderSimulator({ sim, soundEnabled, onToggleSound, copiedEpc, onCopyEpc }) {
+  const isWriting = sim.status === 'writing';
+  const isDone = sim.status === 'done';
+  const isError = sim.status === 'error';
+  const pct = sim.total > 0 ? Math.min(100, Math.round((sim.current / sim.total) * 100)) : 0;
+  const latestTag = sim.encodedTags[0] || null;
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-950 text-slate-100 p-4 space-y-3 shadow-inner">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${
+              isWriting
+                ? 'bg-sky-400 animate-ping'
+                : isDone
+                ? 'bg-emerald-400'
+                : isError
+                ? 'bg-rose-400'
+                : 'bg-emerald-400/80'
+            }`}
+          />
+          <Radio className={`h-4 w-4 ${isWriting ? 'text-sky-400 animate-pulse' : 'text-emerald-400'}`} />
+          <div>
+            <p className="text-xs font-bold tracking-wide text-white">
+              USB Desktop RFID Encoder (Simulasi)
+            </p>
+            <p className="text-[10px] text-slate-400">
+              UHF 920–923 MHz · EPCglobal Gen2 ·{' '}
+              {isWriting ? 'Menulis chip EPC...' : isDone ? 'Penulisan selesai' : isError ? 'Terjadi kendala' : 'Siap menulis tag'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-[10px] font-mono text-emerald-300">
+            <Wifi className="h-3 w-3" />
+            {sim.rssi} dBm
+          </span>
+          <button
+            type="button"
+            onClick={onToggleSound}
+            title={soundEnabled ? 'Matikan suara beep' : 'Nyalakan suara beep'}
+            className="inline-flex items-center gap-1 rounded-md bg-slate-800 hover:bg-slate-700 px-2 py-1 text-[10px] text-slate-200 transition-colors"
+          >
+            {soundEnabled ? <Volume2 className="h-3 w-3 text-emerald-400" /> : <VolumeX className="h-3 w-3 text-slate-400" />}
+            <span>{soundEnabled ? 'Beep On' : 'Mute'}</span>
+          </button>
+        </div>
+      </div>
+
+      {sim.status !== 'idle' && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px] font-mono">
+            <span className="text-slate-300">
+              {isWriting ? `Menulis Tag ${sim.current} / ${sim.total}` : `Selesai ${sim.current} / ${sim.total} Tag`}
+            </span>
+            <span className={isDone ? 'text-emerald-400 font-bold' : 'text-sky-400 font-bold'}>{pct}%</span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className={`h-full transition-all duration-150 ${isDone ? 'bg-emerald-500' : isError ? 'bg-rose-500' : 'bg-sky-500'}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+
+          {sim.logs.length > 0 && (
+            <div className="max-h-28 overflow-y-auto rounded-lg bg-slate-900/90 border border-slate-800 p-2.5 font-mono text-[10px] space-y-1">
+              {sim.logs.map((entry, idx) => (
+                <div key={`${entry.epc}-${idx}`} className="flex items-center justify-between gap-2">
+                  <span className={entry.ok ? 'text-emerald-300 truncate' : 'text-rose-300 truncate'}>
+                    [{entry.time}] {entry.ok ? 'WRITE' : 'FAIL'} {entry.epc} → {entry.message}
+                  </span>
+                  {entry.ok && <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {isDone && latestTag && (
+        <div className="rounded-xl border border-emerald-500/40 bg-white text-slate-900 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-100 text-emerald-700">
+                <Radio className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                  Pratinjau Label Tag RFID
+                </p>
+                <p className="text-xs font-bold text-slate-900">
+                  {latestTag.product_name || 'Produk Terdaftar'}
+                </p>
+              </div>
+            </div>
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+              {display(latestTag.type)}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[10px] text-slate-500 uppercase font-semibold">EPC 96-Bit (Hex)</p>
+              <p className="font-mono text-xs font-bold tracking-wider text-slate-900">{latestTag.epc}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onCopyEpc(latestTag.epc)}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors"
+            >
+              {copiedEpc === latestTag.epc ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+              <span>{copiedEpc === latestTag.epc ? 'Tersalin!' : 'Salin EPC'}</span>
+            </button>
+          </div>
+
+          {sim.encodedTags.length > 1 && (
+            <div className="pt-2 border-t border-slate-200">
+              <p className="text-[10px] font-semibold text-slate-500 mb-1.5">
+                Daftar EPC Batch ({sim.encodedTags.length} tag siap Putaway):
+              </p>
+              <div className="max-h-24 overflow-y-auto space-y-1">
+                {sim.encodedTags.map((item) => (
+                  <div key={item.epc} className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 text-[11px] font-mono">
+                    <span className="truncate">{item.epc}</span>
+                    <button
+                      type="button"
+                      onClick={() => onCopyEpc(item.epc)}
+                      className="text-blue-600 hover:underline text-[10px] font-sans font-semibold shrink-0"
+                    >
+                      {copiedEpc === item.epc ? 'Tersalin' : 'Salin'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEvent, searchQuery = '', showNotification }) {
   const [products, setProducts] = useState([]), [grns, setGrns] = useState([]), [tags, setTags] = useState([]);
   const [stock, setStock] = useState({ ledger: null, racks: null });
@@ -81,6 +255,9 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
   const [localSearch, setLocalSearch] = useState(''), [filter, setFilter] = useState(''), [typeFilter, setTypeFilter] = useState('');
   const [modal, setModal] = useState(null), [form, setForm] = useState({}), [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState(null);
+  const [encoderSim, setEncoderSim] = useState(initialEncoderSim);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [copiedEpc, setCopiedEpc] = useState('');
   const [customCategories, setCustomCategories] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('digiwms_custom_categories') || '[]');
@@ -135,10 +312,16 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
     return () => { current = false; };
   }, [activeMenu, lastEvent, products]);
   useEffect(() => { setLocalSearch(''); setFilter(''); setTypeFilter(''); if (!busyRef.current) { setModal(null); setFormError(''); } }, [activeMenu]);
-  const close = () => { if (!busyRef.current) { setModal(null); setFormError(''); } };
+  const close = () => { if (!busyRef.current) { setModal(null); setFormError(''); setEncoderSim(initialEncoderSim()); } };
+  const copyEpc = (epc) => {
+    navigator.clipboard?.writeText(epc).catch(() => {});
+    setCopiedEpc(epc);
+    setTimeout(() => setCopiedEpc((prev) => (prev === epc ? '' : prev)), 1500);
+  };
   const change = (key, value) => setForm(previous => ({ ...previous, [key]: value }));
   const openForm = (kind, row) => {
     setFormError('');
+    setEncoderSim(initialEncoderSim());
     setForm(kind === 'product' ? productForm(row ?? (products.some(product => 'default_location_code' in product) ? { default_location_code: '' } : {})) : kind === 'grn' ? {
       po_number: row?.po_number ?? '', supplier_name: row?.supplier_name ?? '', receipt_date: row ? dateText(row.receipt_date) : today(), lines: row?.lines?.length ? row.lines : [emptyLine()],
     } : { product_id: row?.product_id ?? '', type: row ? row.type ?? '' : 'STANDARD_LABEL', epc_custom: '', batch_qty: 1, inbound_purpose: row ? 'SPECIAL' : 'RECEIPT', grn_id: '', grn_line_id: '', ...(row?.status === 'UNASSIGNED' ? { status: 'ENCODED' } : {}) });
@@ -186,18 +369,49 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
         if (operation === 'replace') payload = { reason: form.reason.trim(), epc: form.epc.trim().toUpperCase() };
       }
       const batchQty = kind === 'tag' && operation === 'form' && !row ? Math.max(1, Math.min(100, Number(form.batch_qty) || 1)) : 1;
-      if (batchQty > 1) {
+      if (kind === 'tag' && operation === 'form' && !row) {
+        const selectedProd =
+          form.inbound_purpose === 'RECEIPT'
+            ? grns.find(g => String(g.id) === String(form.grn_id))?.lines?.find(l => String(l.id) === String(form.grn_line_id))
+            : products.find(p => String(p.id) === String(form.product_id));
+        const prodLabel = selectedProd ? `${selectedProd.sku} — ${selectedProd.product_name || selectedProd.name}` : 'SKU Terpilih';
+        setEncoderSim({ status: 'writing', total: batchQty, current: 0, rssi: -41, logs: [], encodedTags: [] });
         let created = 0;
+        const stepDelay = batchQty <= 15 ? 140 : 40;
         for (let idx = 0; idx < batchQty; idx += 1) {
-          await inboundRequest(path, method, { ...payload, epc_custom: newEpc() });
-          created += 1;
+          const requestedEpc = batchQty === 1 && form.epc_custom.trim() ? form.epc_custom.trim().toUpperCase() : newEpc();
+          try {
+            const res = await inboundRequest(path, method, { ...payload, epc_custom: requestedEpc });
+            const finalEpc = res?.epc || res?.data?.epc || requestedEpc;
+            created += 1;
+            if (soundEnabled) playEncoderBeep('ok');
+            const nowTime = new Date().toLocaleTimeString('id-ID', { hour12: false });
+            const rssiVal = -39 - Math.floor(Math.random() * 6);
+            setEncoderSim(prev => ({
+              ...prev,
+              current: created,
+              rssi: rssiVal,
+              logs: [{ epc: finalEpc, ok: true, time: nowTime, message: 'CRC OK ✓' }, ...prev.logs].slice(0, 50),
+              encodedTags: [{ epc: finalEpc, product_name: prodLabel, type: form.type }, ...prev.encodedTags],
+            }));
+            if (idx < batchQty - 1) await new Promise(r => setTimeout(r, stepDelay));
+          } catch (loopErr) {
+            if (soundEnabled) playEncoderBeep('err');
+            const nowTime = new Date().toLocaleTimeString('id-ID', { hour12: false });
+            setEncoderSim(prev => ({
+              ...prev,
+              status: 'error',
+              logs: [{ epc: requestedEpc, ok: false, time: nowTime, message: loopErr.message || 'Gagal tulis' }, ...prev.logs],
+            }));
+            throw loopErr;
+          }
         }
-        setModal(null);
-        notify(`Registrasi batch berhasil: ${created} tag RFID simulasi dibuat sekaligus.`);
+        setEncoderSim(prev => ({ ...prev, status: 'done', rssi: -42 }));
+        notify(batchQty > 1 ? `Registrasi batch berhasil: ${created} tag RFID simulasi dibuat sekaligus.` : 'Tag RFID simulasi berhasil ditulis & didaftarkan.');
       } else {
         await inboundRequest(path, method, payload);
         setModal(null);
-        notify(kind === 'tag' && operation === 'form' ? 'Registrasi simulasi tersimpan. Penulisan chip fisik belum dilakukan.' : 'Perubahan berhasil disimpan.');
+        notify('Perubahan berhasil disimpan.');
       }
       await fetchData();
     } catch (error) { setFormError(error.message); }
@@ -401,7 +615,17 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
           {textField('receipt_date', 'Tanggal Penerimaan', { type: 'date' })}
           <ReceiptLineFields lines={form.lines} products={products} onChange={lines => change('lines', lines)} />
         </> : <>
-          <div className="bg-cyan-50 p-3 rounded-xl text-xs text-cyan-800">Simulasi pencatatan EPC. Belum menulis chip atau memverifikasi pembacaan reader fisik.</div>
+          {!modal.row ? (
+            <RfidEncoderSimulator
+              sim={encoderSim}
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((prev) => !prev)}
+              copiedEpc={copiedEpc}
+              onCopyEpc={copyEpc}
+            />
+          ) : (
+            <div className="bg-cyan-50 p-3 rounded-xl text-xs text-cyan-800">Edit metadata / tujuan registrasi Tag RFID simulasi.</div>
+          )}
           {(!modal.row || modal.row.status === 'UNASSIGNED') && <Field label="Jenis registrasi"><select required className={inputClass} value={form.inbound_purpose} onChange={event => change('inbound_purpose', event.target.value)}>
             {!modal.row && <option value="RECEIPT">Penerimaan GRN</option>}
             <option value="ASSET">Aset tanpa GRN — Supervisor</option>
@@ -428,7 +652,44 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
         </>}
       </fieldset>
         {formError && <p role="alert" className="p-3 bg-rose-50 text-rose-700 rounded-xl text-sm">{formError}</p>}
-        <div className="flex justify-end gap-3 pt-4 border-t border-slate-100"><button type="button" disabled={busy} onClick={close} className={`${buttonClass} bg-slate-100 text-slate-700`}>Batal</button><button type="submit" disabled={busy} className={`${buttonClass} bg-blue-600 text-white`}>{busy ? 'Menyimpan...' : modal.action === 'form' ? modal.kind === 'tag' ? 'Simpan Registrasi Simulasi' : 'Simpan' : 'Konfirmasi'}</button></div>
+        <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+          {modal.action === 'form' && modal.kind === 'tag' && !modal.row && encoderSim.status === 'done' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setEncoderSim(initialEncoderSim());
+                  change('epc_custom', '');
+                }}
+                className={`${buttonClass} bg-slate-100 text-slate-700 hover:bg-slate-200`}
+              >
+                Encode Lagi
+              </button>
+              <button
+                type="button"
+                onClick={close}
+                className={`${buttonClass} bg-emerald-600 text-white hover:bg-emerald-700`}
+              >
+                Selesai &amp; Tutup
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" disabled={busy} onClick={close} className={`${buttonClass} bg-slate-100 text-slate-700`}>Batal</button>
+              <button type="submit" disabled={busy} className={`${buttonClass} bg-blue-600 text-white`}>
+                {busy
+                  ? 'Menulis Chip EPC...'
+                  : modal.action === 'form'
+                  ? modal.kind === 'tag' && !modal.row
+                    ? 'Mulai Write EPC (Simulasi)'
+                    : modal.kind === 'tag'
+                    ? 'Simpan Perubahan Tag'
+                    : 'Simpan'
+                  : 'Konfirmasi'}
+              </button>
+            </>
+          )}
+        </div>
       </form>}
     </Modal>}
   </div>;
