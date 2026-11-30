@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ClipboardCheck, ClipboardList, Package, PackageCheck, Plus, RefreshCw, ScanLine, Search, Send } from 'lucide-react';
 import { Button } from '../../components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { DataTable } from '@/components/ui/data-table';
 import { pickingRequest, validatePickingSelection } from './api';
 import { inboundRequest } from '../orang1-inbound/api';
 import CancellationDialog, { CancellationAudit } from './CancellationDialog';
@@ -429,6 +432,7 @@ export default function PickingPackingPage({ searchQuery = '', showNotification,
   const [packingStatus, setPackingStatus] = useState('');
   const [dialog, setDialog] = useState(null);
   const [unreconciledOrders, setUnreconciledOrders] = useState([]);
+  const [expandedColumns, setExpandedColumns] = useState({});
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [products, setProducts] = useState([]);
   const [productsError, setProductsError] = useState('');
@@ -654,23 +658,144 @@ export default function PickingPackingPage({ searchQuery = '', showNotification,
       {(orders.length > 0 || (!loading && !error)) && (history
         ? <CancelledOrders orders={matches.filter(order => order.status === 'DIBATALKAN')} open={openOrder} />
         : (
-        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {columns.filter(column => !status || status === column.status).map(column => {
-            const cards = matches.filter(order => order.status === column.status);
-            const Icon = column.icon;
-            return (
-              <section key={column.status} aria-label={column.label} className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-                <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
-                  <span className={`rounded-lg p-1.5 ${column.tone}`}><Icon size={17} /></span>
-                  {column.label} <span className="ml-auto text-xs text-slate-500">{cards.length}</span>
-                </h3>
-                <div className="space-y-3">
-                  {cards.map(order => <OrderCard key={order.id} order={order} column={column} open={openOrder} />)}
-                  {!cards.length && <p className="rounded-lg border border-dashed border-slate-200 p-4 text-xs text-slate-500">Tidak ada pesanan pada kolom ini.</p>}
+        <div className="space-y-6">
+          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {columns.filter(column => !status || status === column.status).map(column => {
+              const cards = matches.filter(order => order.status === column.status);
+              const isExpanded = Boolean(expandedColumns[column.status]);
+              const visibleCards = isExpanded ? cards : cards.slice(0, 5);
+              const Icon = column.icon;
+              return (
+                <section key={column.status} aria-label={column.label} className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                  <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
+                    <span className={`rounded-lg p-1.5 ${column.tone}`}><Icon size={17} /></span>
+                    {column.label} <span className="ml-auto text-xs text-slate-500">{cards.length}</span>
+                  </h3>
+                  <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
+                    {visibleCards.map(order => <OrderCard key={order.id} order={order} column={column} open={openOrder} />)}
+                    {!cards.length && <p className="rounded-lg border border-dashed border-slate-200 p-4 text-xs text-slate-500">Tidak ada pesanan pada kolom ini.</p>}
+                  </div>
+                  {cards.length > 5 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedColumns(prev => ({
+                          ...prev,
+                          [column.status]: !prev[column.status],
+                        }))
+                      }
+                      className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                    >
+                      {isExpanded
+                        ? 'Tampilkan Ringkas (5 Terbaru)'
+                        : `Tampilkan Semua (${cards.length} Order)`}
+                    </button>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+
+          {(!status || status === 'DIKIRIM') && (
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Send className="h-4 w-4 text-violet-600" />
+                      Tabel Order Dikirim / Kurir
+                    </CardTitle>
+                    <CardDescription>
+                      Daftar lengkap pesanan yang sudah diserahkan ke kurir atau keluar gerbang RFID (dilengkapi pencarian &amp; paginasi).
+                    </CardDescription>
+                  </div>
+                  <Badge variant="secondary" className="font-mono">
+                    {matches.filter(order => order.status === 'DIKIRIM').length} Order
+                  </Badge>
                 </div>
-              </section>
-            );
-          })}
+              </CardHeader>
+              <CardContent>
+                <DataTable
+                  data={matches.filter(order => order.status === 'DIKIRIM')}
+                  columns={[
+                    {
+                      accessorKey: 'order_number',
+                      header: 'Nomor Pesanan',
+                      cell: ({ row }) => (
+                        <span className="font-mono font-semibold text-foreground">
+                          {row.original.order_number}
+                        </span>
+                      ),
+                    },
+                    {
+                      id: 'products',
+                      header: 'Produk / SKU',
+                      cell: ({ row }) => (
+                        <div className="space-y-0.5 text-xs">
+                          {row.original.lines.map(line => (
+                            <div key={line.product_id} className="text-muted-foreground">
+                              <span className="font-medium text-foreground">{line.product_name}</span>{' '}
+                              <span className="font-mono">({line.sku})</span>
+                            </div>
+                          ))}
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'total_qty',
+                      header: 'Total Unit',
+                      cell: ({ row }) => {
+                        const picked = row.original.lines.reduce((s, l) => s + Number(l.picked_qty || 0), 0);
+                        const req = row.original.lines.reduce((s, l) => s + Number(l.requested_qty || 0), 0);
+                        return (
+                          <span className="font-mono text-xs font-semibold">
+                            {picked}/{req} unit
+                          </span>
+                        );
+                      },
+                    },
+                    {
+                      accessorKey: 'shipping_stage',
+                      header: 'Status Gerbang',
+                      cell: ({ row }) => {
+                        const exited = row.original.shipping_stage === 'EXITED';
+                        return (
+                          <Badge
+                            variant="outline"
+                            className={
+                              exited
+                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                : 'border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300'
+                            }
+                          >
+                            {exited ? 'Keluar Gerbang RFID' : 'Diserahkan ke Kurir'}
+                          </Badge>
+                        );
+                      },
+                    },
+                    {
+                      id: 'actions',
+                      header: 'Aksi',
+                      cell: ({ row }) => (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2.5 text-xs"
+                          onClick={() => openOrder(row.original.id, 'detail')}
+                        >
+                          Detail
+                        </Button>
+                      ),
+                    },
+                  ]}
+                  searchPlaceholder="Cari nomor pesanan, SKU, atau produk..."
+                  emptyMessage="Belum ada pesanan yang berstatus Dikirim / Kurir."
+                  defaultPageSize={10}
+                />
+              </CardContent>
+            </Card>
+          )}
         </div>
       ))}
       {selected && dialog.mode === 'cancel' && (
