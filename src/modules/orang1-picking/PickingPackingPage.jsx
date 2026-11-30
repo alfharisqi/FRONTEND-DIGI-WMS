@@ -7,6 +7,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pickingRequest, validatePickingSelection } from './api';
 import { inboundRequest } from '../orang1-inbound/api';
+import { connectWebSerialReader, isWebSerialSupported } from '../../utils/rfidHardware';
 import CancellationDialog, { CancellationAudit } from './CancellationDialog';
 import PackingDetailsDialog from './PackingDetailsDialog';
 
@@ -239,13 +240,49 @@ function CandidateChecklist({ lines, loaded, selected, setSelected, disabled, ra
   );
 }
 
-function OrderDialog({ order, close, onScan, onReload, needsReload, notify, simulationMode = true }) {
+function OrderDialog({ order, close, onScan, onReload, needsReload, notify, simulationMode = true, lastEvent }) {
   const dialog = useRef(null), inFlight = useRef(false);
   const candidateRequest = useRef(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   const [selection, setSelection] = useState([]);
   const [hardwareEpc, setHardwareEpc] = useState('');
+  const [pickingSerialConnected, setPickingSerialConnected] = useState(false);
+  const pickingSerialRef = useRef(null);
+
+  useEffect(() => {
+    if (!simulationMode && lastEvent?.topic === 'wms/picking/live-scan' && lastEvent?.payload?.epc) {
+      const epc = String(lastEvent.payload.epc).trim().toUpperCase();
+      setHardwareEpc(epc);
+    }
+  }, [lastEvent, simulationMode]);
+
+  const togglePickingSerial = async () => {
+    if (pickingSerialConnected && pickingSerialRef.current) {
+      await pickingSerialRef.current.disconnect();
+      pickingSerialRef.current = null;
+      setPickingSerialConnected(false);
+      return;
+    }
+    try {
+      const conn = await connectWebSerialReader({
+        onEpc: (epc) => {
+          setHardwareEpc(epc);
+          notify?.(`EPC dibaca dari USB Reader: ${epc}`, 'info');
+        },
+        onError: (err) => notify?.(err?.message || 'USB Serial Picking terputus.', 'error'),
+        onDisconnect: () => {
+          pickingSerialRef.current = null;
+          setPickingSerialConnected(false);
+        },
+      });
+      pickingSerialRef.current = conn;
+      setPickingSerialConnected(true);
+      notify?.('USB Serial Picking Reader terhubung!', 'success');
+    } catch (err) {
+      notify?.(err?.message || 'Gagal membuka USB Serial.', 'error');
+    }
+  };
   const [candidates, setCandidates] = useState({ lines: null, loading: true, error: '' });
   const [batchProgress, setBatchProgress] = useState(null);
   const [rackBoxes, setRackBoxes] = useState([]);
@@ -392,9 +429,24 @@ function OrderDialog({ order, close, onScan, onReload, needsReload, notify, simu
                 setHardwareEpc('');
               }}
             >
-              <p className="text-xs font-semibold text-emerald-800">
-                Mode Hardware Live: Pindai EPC tag barang langsung menggunakan RFID Reader.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-emerald-800">
+                  Mode Hardware Live: Pindai EPC tag barang langsung menggunakan RFID Reader.
+                </p>
+                {isWebSerialSupported() && (
+                  <button
+                    type="button"
+                    onClick={togglePickingSerial}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                      pickingSerialConnected
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-50'
+                    }`}
+                  >
+                    {pickingSerialConnected ? 'USB Serial Aktif (Putus)' : 'Konek USB Serial'}
+                  </button>
+                )}
+              </div>
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -433,7 +485,7 @@ function OrderDialog({ order, close, onScan, onReload, needsReload, notify, simu
   );
 }
 
-export default function PickingPackingPage({ searchQuery = '', showNotification, simulationMode = true, switchTab }) {
+export default function PickingPackingPage({ searchQuery = '', showNotification, simulationMode = true, switchTab, lastEvent }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -825,7 +877,7 @@ export default function PickingPackingPage({ searchQuery = '', showNotification,
       )}
       {selected && dialog.mode === 'scan' && (
         <OrderDialog key={selected.id} order={selected} close={closeOrder} onScan={scan} onReload={reloadOrder}
-          needsReload={unreconciledOrders.includes(selected.id)} notify={showNotification} simulationMode={simulationMode} />
+          needsReload={unreconciledOrders.includes(selected.id)} notify={showNotification} simulationMode={simulationMode} lastEvent={lastEvent} />
       )}
       {selected && (dialog.mode === 'detail' || dialog.mode === 'packing') && (
         <PackingDetailsDialog key={`${selected.id}:${dialog.mode}`} orderId={selected.id} orderNumber={selected.order_number}

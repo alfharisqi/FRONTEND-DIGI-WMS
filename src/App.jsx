@@ -199,10 +199,11 @@ export default function App() {
   useEffect(() => {
     const sub = createMqttSubscription(
       (event) => setLastEvent(event),
-      (status) => setMqttConnected(status)
+      (status) => setMqttConnected(status),
+      { forceEnable: !simulationMode }
     );
     return () => sub.disconnect();
-  }, []);
+  }, [simulationMode]);
 
   const handleLogout = async () => {
     try {
@@ -416,6 +417,7 @@ export default function App() {
           showNotification={showNotification}
           simulationMode={simulationMode}
           switchTab={switchTab}
+          lastEvent={lastEvent}
         />
       );
     }

@@ -6,6 +6,7 @@ import { RefreshCw, ShoppingCart } from 'lucide-react';
 import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { connectWebSerialReader, isWebSerialSupported } from '../../utils/rfidHardware';
 
 export default function PosPage({ showNotification, simulationMode = true }) {
   const [products, setProducts] = useState([]);
@@ -28,6 +29,32 @@ export default function PosPage({ showNotification, simulationMode = true }) {
   const [salesLoading, setSalesLoading] = useState(false);
   const [activePosTab, setActivePosTab] = useState('kasir');
   const [epcInput, setEpcInput] = useState('');
+  const [posSerialConnected, setPosSerialConnected] = useState(false);
+  const posSerialRef = useRef(null);
+
+  const togglePosSerial = async () => {
+    if (posSerialConnected && posSerialRef.current) {
+      await posSerialRef.current.disconnect();
+      posSerialRef.current = null;
+      setPosSerialConnected(false);
+      return;
+    }
+    try {
+      const conn = await connectWebSerialReader({
+        onEpc: (epc) => handleScanRFID(epc),
+        onError: (err) => showNotification?.(err?.message || 'USB Serial POS terputus.', 'error'),
+        onDisconnect: () => {
+          posSerialRef.current = null;
+          setPosSerialConnected(false);
+        },
+      });
+      posSerialRef.current = conn;
+      setPosSerialConnected(true);
+      showNotification?.('USB Serial POS Reader terhubung!', 'success');
+    } catch (err) {
+      showNotification?.(err?.message || 'Gagal membuka port USB Serial POS.', 'error');
+    }
+  };
   const [scanLoading, setScanLoading] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
@@ -855,18 +882,33 @@ const handleCheckout = async () => {
 
             {/* RFID SCANNER INPUT */}
             <div className="mt-5 p-4 bg-blue-50 border border-blue-200 rounded-xl">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="text-xl">📡</span>
-                <div>
-                  <h3 className="text-sm font-bold text-blue-900">
-                    Pemindaian RFID
-                  </h3>
-                  <p className="text-xs text-blue-600">
-                    {simulationMode
-                      ? 'Masukkan EPC atau gunakan simulasi scanner RFID'
-                      : 'Mode Hardware Live: Tempelkan tag ke Desktop RFID Reader kasir (MQTT Live Scan)'}
-                  </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xl">📡</span>
+                  <div>
+                    <h3 className="text-sm font-bold text-blue-900">
+                      Pemindaian RFID
+                    </h3>
+                    <p className="text-xs text-blue-600">
+                      {simulationMode
+                        ? 'Masukkan EPC atau gunakan simulasi scanner RFID'
+                        : 'Mode Hardware Live: Tempelkan tag ke Desktop RFID Reader kasir (MQTT Live Scan)'}
+                    </p>
+                  </div>
                 </div>
+                {!simulationMode && isWebSerialSupported() && (
+                  <button
+                    type="button"
+                    onClick={togglePosSerial}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      posSerialConnected
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'bg-white text-blue-800 border border-blue-300 hover:bg-blue-100'
+                    }`}
+                  >
+                    {posSerialConnected ? 'USB Serial Aktif (Putus)' : 'Konek USB Serial POS'}
+                  </button>
+                )}
               </div>
 
               <div className="flex gap-2">

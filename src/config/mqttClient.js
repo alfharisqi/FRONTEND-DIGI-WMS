@@ -2,9 +2,9 @@ import mqtt from 'mqtt';
 
 const EMQX_WS_URL = import.meta.env.VITE_MQTT_WS_URL || 'ws://localhost:8083/mqtt';
 
-export function createMqttSubscription(onEvent, onStatusChange) {
-  // Hanya konek otomatis ke EMQX WS jika VITE_ENABLE_MQTT=true, agar browser console bersih saat tanpa Docker EMQX
-  const enableLiveWs = import.meta.env.VITE_ENABLE_MQTT === 'true';
+export function createMqttSubscription(onEvent, onStatusChange, options = {}) {
+  // Konek otomatis ke EMQX WS jika VITE_ENABLE_MQTT=true ATAU saat Mode Hardware Live aktif (forceEnable)
+  const enableLiveWs = import.meta.env.VITE_ENABLE_MQTT === 'true' || Boolean(options.forceEnable);
   if (!enableLiveWs) {
     if (onStatusChange) onStatusChange(false);
     return { disconnect: () => {} };

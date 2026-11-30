@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CheckCircle2, Copy, Package, Plus, Radio, RefreshCw, Tag, Truck, Volume2, VolumeX, Wifi } from 'lucide-react';
 import { inboundRequest, newEpc, newSku, normalizeTag, productForm, receivedLines, selectedProductId, tagTypeDetailField } from './api';
+import { connectWebSerialReader, isWebSerialSupported } from '../../utils/rfidHardware';
 import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
 
@@ -258,6 +259,51 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
   const [encoderSim, setEncoderSim] = useState(initialEncoderSim);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [copiedEpc, setCopiedEpc] = useState('');
+  const [serialConnected, setSerialConnected] = useState(false);
+  const serialConnRef = useRef(null);
+
+  useEffect(() => {
+    if (
+      !simulationMode &&
+      modal?.action === 'form' &&
+      modal?.kind === 'tag' &&
+      !modal?.row &&
+      lastEvent?.topic === 'wms/encoder/live-read' &&
+      lastEvent?.payload?.epc
+    ) {
+      const readEpc = String(lastEvent.payload.epc).trim().toUpperCase();
+      setForm((prev) => ({ ...prev, epc_custom: readEpc }));
+      notify(`EPC dibaca dari Encoder MQTT: ${readEpc}`, 'info');
+    }
+  }, [lastEvent, simulationMode, modal]);
+
+  const toggleSerialEncoder = async () => {
+    if (serialConnected && serialConnRef.current) {
+      await serialConnRef.current.disconnect();
+      serialConnRef.current = null;
+      setSerialConnected(false);
+      return;
+    }
+    try {
+      const conn = await connectWebSerialReader({
+        onEpc: (epc) => {
+          setForm((prev) => ({ ...prev, epc_custom: epc }));
+          if (soundEnabled) playEncoderBeep('ok');
+          notify(`EPC terbaca dari USB Serial: ${epc}`, 'info');
+        },
+        onError: (err) => notify(err?.message || 'Koneksi USB Serial terputus.', 'error'),
+        onDisconnect: () => {
+          serialConnRef.current = null;
+          setSerialConnected(false);
+        },
+      });
+      serialConnRef.current = conn;
+      setSerialConnected(true);
+      notify('USB Serial RFID Encoder terhubung!', 'success');
+    } catch (err) {
+      notify(err?.message || 'Gagal membuka port USB Serial.', 'error');
+    }
+  };
   const [customCategories, setCustomCategories] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('digiwms_custom_categories') || '[]');
@@ -356,7 +402,7 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
           else delete payload.product_id;
           if (row || form.inbound_purpose !== 'RECEIPT') { delete payload.grn_id; delete payload.grn_line_id; }
           if (row) delete payload.epc_custom;
-          else { payload.epc_custom = form.epc_custom.trim().toUpperCase(); payload.mode = 'simulation'; }
+          else { payload.epc_custom = form.epc_custom.trim().toUpperCase(); payload.mode = simulationMode ? 'simulation' : 'hardware'; }
         }
         method = row ? (kind === 'tag' ? 'PATCH' : 'PUT') : 'POST';
         path += row ? `/${encodeURIComponent(row.id)}` : kind === 'tag' ? '/encode' : '';
@@ -627,8 +673,29 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
                 onCopyEpc={copyEpc}
               />
             ) : (
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200">
-                <strong>Mode Hardware Live:</strong> Hubungkan USB/Desktop RFID Encoder fisik untuk menulis EPC ke chip tag, lalu konfirmasi registrasi.
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-900 dark:text-emerald-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold">Mode Hardware Live (USB Serial / EMQX MQTT)</p>
+                    <p className="text-[11px] opacity-90">
+                      Tempelkan tag ke Desktop RFID Encoder untuk mengisi EPC otomatis.
+                    </p>
+                  </div>
+                  {isWebSerialSupported() && (
+                    <button
+                      type="button"
+                      onClick={toggleSerialEncoder}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
+                        serialConnected
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          : 'bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-50'
+                      }`}
+                    >
+                      <Radio className="h-3.5 w-3.5" />
+                      <span>{serialConnected ? 'USB Serial Terhubung (Putus)' : 'Konek USB Serial'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )
           ) : (
