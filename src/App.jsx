@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from 'react';
 import {
   LayoutDashboard,
   Truck,
@@ -119,6 +119,9 @@ export default function App() {
   const [showHealthModal, setShowHealthModal] = useState(false);
   const [healthData, setHealthData] = useState(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
+  const [lowStockAlerts, setLowStockAlerts] = useState([]);
+  const [showAlertsDropdown, setShowAlertsDropdown] = useState(false);
+  const alertRef = useRef(null);
   const [simulationMode, setSimulationMode] = useState(() => {
     try {
       const saved = localStorage.getItem('digiwms_simulation_mode');
@@ -205,6 +208,40 @@ export default function App() {
     );
     return () => sub.disconnect();
   }, [simulationMode]);
+
+  useEffect(() => {
+    if (!currentUser) {
+      setLowStockAlerts([]);
+      return;
+    }
+    let active = true;
+    fetch(`${API_BASE_URL}/dashboard/summary`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json) return;
+        const prods = json?.data?.products || json?.products || [];
+        const low = prods.filter((p) =>
+          p.stock_status
+            ? p.stock_status === 'STOK_RENDAH'
+            : Number(p.in_rack_stock ?? p.current_stock ?? 0) <= Number(p.min_stock || 20)
+        );
+        setLowStockAlerts(low);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUser, lastEvent]);
+
+  useEffect(() => {
+    const onOutside = (e) => {
+      if (alertRef.current && !alertRef.current.contains(e.target)) {
+        setShowAlertsDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, []);
 
   const handleLogout = async () => {
     try {
@@ -637,6 +674,86 @@ export default function App() {
                 <span>Tambah SKU</span>
               </Button>
             )}
+
+            <div ref={alertRef} className="relative">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setShowAlertsDropdown((prev) => !prev)}
+                className="relative rounded-full"
+                title="Peringatan Stok Menipis"
+              >
+                <Bell className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                {lowStockAlerts.length > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
+                    {lowStockAlerts.length > 99 ? '99+' : lowStockAlerts.length}
+                  </span>
+                )}
+              </Button>
+
+              {showAlertsDropdown && (
+                <div className="absolute right-0 mt-2 w-80 rounded-xl border bg-popover text-popover-foreground shadow-xl z-50 overflow-hidden">
+                  <div className="flex items-center justify-between border-b px-3.5 py-2.5 bg-muted/40">
+                    <span className="text-xs font-bold">Peringatan Stok Menipis</span>
+                    <Badge variant={lowStockAlerts.length > 0 ? 'destructive' : 'secondary'} className="text-[10px]">
+                      {lowStockAlerts.length} SKU
+                    </Badge>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto divide-y">
+                    {lowStockAlerts.length === 0 ? (
+                      <p className="p-4 text-center text-xs text-muted-foreground">
+                        Semua stok SKU masih di atas batas minimum.
+                      </p>
+                    ) : (
+                      lowStockAlerts.slice(0, 8).map((item) => (
+                        <div key={item.id || item.sku} className="px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 hover:bg-muted/40">
+                          <div className="min-w-0">
+                            <p className="font-semibold truncate text-foreground">{item.name}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground">{item.sku}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                              {item.in_rack_stock ?? item.current_stock ?? 0} unit
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              Min: {item.min_stock ?? 20}
+                            </p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t p-2.5 bg-muted/30">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 flex-1 text-xs"
+                      onClick={() => {
+                        setShowAlertsDropdown(false);
+                        switchTab('stok');
+                      }}
+                    >
+                      Lihat Stok
+                    </Button>
+                    {!isSecurityReadOnly && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 flex-1 text-xs"
+                        onClick={() => {
+                          setShowAlertsDropdown(false);
+                          switchTab('penerimaan');
+                        }}
+                      >
+                        Buat GRN →
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <Button
               type="button"
