@@ -17,6 +17,9 @@ export default defineConfig({
     port: 3000,
     host: true,
   },
+  optimizeDeps: {
+    include: ['react', 'react-dom', 'lucide-react', 'recharts', '@tanstack/react-table', 'mqtt', 'jsbarcode'],
+  },
   build: {
     rollupOptions: {
       output: {
