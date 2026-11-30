@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pickingRequest, validatePickingSelection } from './api';
 import { inboundRequest } from '../orang1-inbound/api';
 import CancellationDialog, { CancellationAudit } from './CancellationDialog';
@@ -658,45 +659,57 @@ export default function PickingPackingPage({ searchQuery = '', showNotification,
       {(orders.length > 0 || (!loading && !error)) && (history
         ? <CancelledOrders orders={matches.filter(order => order.status === 'DIBATALKAN')} open={openOrder} />
         : (
-        <div className="space-y-6">
-          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {columns.filter(column => !status || status === column.status).map(column => {
-              const cards = matches.filter(order => order.status === column.status);
-              const isExpanded = Boolean(expandedColumns[column.status]);
-              const visibleCards = isExpanded ? cards : cards.slice(0, 5);
-              const Icon = column.icon;
-              return (
-                <section key={column.status} aria-label={column.label} className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-                  <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
-                    <span className={`rounded-lg p-1.5 ${column.tone}`}><Icon size={17} /></span>
-                    {column.label} <span className="ml-auto text-xs text-slate-500">{cards.length}</span>
-                  </h3>
-                  <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
-                    {visibleCards.map(order => <OrderCard key={order.id} order={order} column={column} open={openOrder} />)}
-                    {!cards.length && <p className="rounded-lg border border-dashed border-slate-200 p-4 text-xs text-slate-500">Tidak ada pesanan pada kolom ini.</p>}
-                  </div>
-                  {cards.length > 5 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedColumns(prev => ({
-                          ...prev,
-                          [column.status]: !prev[column.status],
-                        }))
-                      }
-                      className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-                    >
-                      {isExpanded
-                        ? 'Tampilkan Ringkas (5 Terbaru)'
-                        : `Tampilkan Semua (${cards.length} Order)`}
-                    </button>
-                  )}
-                </section>
-              );
-            })}
-          </div>
+        <Tabs defaultValue="kanban" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="kanban">Papan Kanban</TabsTrigger>
+            <TabsTrigger value="shipped" className="gap-1.5">
+              <span>Tabel Pengiriman</span>
+              <Badge variant="secondary" className="h-5 px-1.5 font-mono text-[10px]">
+                {matches.filter(order => order.status === 'DIKIRIM').length}
+              </Badge>
+            </TabsTrigger>
+          </TabsList>
 
-          {(!status || status === 'DIKIRIM') && (
+          <TabsContent value="kanban" className="mt-0">
+            <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
+              {columns.filter(column => !status || status === column.status).map(column => {
+                const cards = matches.filter(order => order.status === column.status);
+                const isExpanded = Boolean(expandedColumns[column.status]);
+                const visibleCards = isExpanded ? cards : cards.slice(0, 5);
+                const Icon = column.icon;
+                return (
+                  <section key={column.status} aria-label={column.label} className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                    <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
+                      <span className={`rounded-lg p-1.5 ${column.tone}`}><Icon size={17} /></span>
+                      {column.label} <span className="ml-auto text-xs text-slate-500">{cards.length}</span>
+                    </h3>
+                    <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
+                      {visibleCards.map(order => <OrderCard key={order.id} order={order} column={column} open={openOrder} />)}
+                      {!cards.length && <p className="rounded-lg border border-dashed border-slate-200 p-4 text-xs text-slate-500">Tidak ada pesanan pada kolom ini.</p>}
+                    </div>
+                    {cards.length > 5 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedColumns(prev => ({
+                            ...prev,
+                            [column.status]: !prev[column.status],
+                          }))
+                        }
+                        className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                      >
+                        {isExpanded
+                          ? 'Tampilkan Ringkas (5 Terbaru)'
+                          : `Tampilkan Semua (${cards.length} Order)`}
+                      </button>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </TabsContent>
+
+          <TabsContent value="shipped" className="mt-0">
             <Card>
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -795,8 +808,8 @@ export default function PickingPackingPage({ searchQuery = '', showNotification,
                 />
               </CardContent>
             </Card>
-          )}
-        </div>
+          </TabsContent>
+        </Tabs>
       ))}
       {selected && dialog.mode === 'cancel' && (
         <CancellationDialog key={selected.id} order={selected} close={closeOrder} onSubmit={body => cancelOrder(selected, body)} />
