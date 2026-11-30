@@ -116,6 +116,7 @@ export default function App() {
     'retur',
     'rfid-tag',
     'master-box',
+    'aset',
     'rfid-opname',
   ];
 

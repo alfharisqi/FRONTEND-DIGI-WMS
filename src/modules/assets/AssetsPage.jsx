@@ -19,6 +19,7 @@ const formatIDR = (val) =>
   `Rp ${Number(val || 0).toLocaleString('id-ID')}`;
 
 export default function AssetsPage({ showNotification, currentUser }) {
+  const isSecurityReadOnly = String(currentUser?.role || '').toUpperCase() === 'SECURITY';
   const [items, setItems] = useState([]);
   const [summary, setSummary] = useState({
     total_assets: 0,
@@ -205,10 +206,12 @@ export default function AssetsPage({ showNotification, currentUser }) {
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
-          <Button type="button" size="sm" onClick={() => setShowCreateModal(true)}>
-            <Plus className="h-4 w-4" />
-            Tambah Aset
-          </Button>
+          {!isSecurityReadOnly && (
+            <Button type="button" size="sm" onClick={() => setShowCreateModal(true)}>
+              <Plus className="h-4 w-4" />
+              Tambah Aset
+            </Button>
+          )}
         </div>
       </div>
 
@@ -334,19 +337,21 @@ export default function AssetsPage({ showNotification, currentUser }) {
                       <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => openDetail(a)}>
                         <ClipboardList className="h-3.5 w-3.5 mr-1" /> Detail
                       </Button>
-                      {a.status === 'TERSEDIA' && (
+                      {!isSecurityReadOnly && a.status === 'TERSEDIA' && (
                         <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setLoanAsset(a)}>
                           Pinjam
                         </Button>
                       )}
-                      {a.status === 'DIPINJAM' && (
+                      {!isSecurityReadOnly && a.status === 'DIPINJAM' && (
                         <Button type="button" variant="default" size="sm" className="h-7 px-2 text-xs" onClick={() => handleReturn(a)}>
                           <RotateCcw className="h-3 w-3 mr-1" /> Kembalikan
                         </Button>
                       )}
-                      <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setMaintAsset(a)}>
-                        <Wrench className="h-3 w-3 mr-1" /> Servis
-                      </Button>
+                      {!isSecurityReadOnly && (
+                        <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setMaintAsset(a)}>
+                          <Wrench className="h-3 w-3 mr-1" /> Servis
+                        </Button>
+                      )}
                     </div>
                   );
                 },

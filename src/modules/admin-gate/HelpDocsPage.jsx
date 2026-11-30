@@ -1,16 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BarChart3,
   BookOpen,
   Boxes,
+  Briefcase,
   CheckCircle2,
   ClipboardList,
   Database,
+  FlaskConical,
   GitBranch,
   HelpCircle,
   Layers,
   MapPin,
   Package,
+  Printer,
   Radio,
   Search,
   Send,
@@ -53,6 +57,13 @@ const DOC_GROUPS = [
     items: [
       { id: 'pos-retur', title: 'Kasir POS & Retur Barang', icon: ShoppingCart },
       { id: 'opname-gate', title: 'Opname Handheld & Gate Alarm', icon: Siren },
+      { id: 'hardware-sim', title: 'Mode Simulasi, Hardware & Label', icon: FlaskConical },
+    ],
+  },
+  {
+    group: 'Aset, Laporan & Akuntansi',
+    items: [
+      { id: 'assets-reports', title: 'Manajemen Aset, Laporan & Jurnal', icon: Briefcase },
     ],
   },
   {
@@ -707,6 +718,60 @@ export default function HelpDocsPage({ switchTab }) {
               </>
             )}
 
+            {activeDoc === 'hardware-sim' && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+                  <div>
+                    <Badge variant="secondary" className="mb-2">MVP 3 — Hardware &amp; Cetak Label</Badge>
+                    <h3 className="text-xl font-bold text-foreground">Mode Simulasi, Hardware RFID &amp; Cetak Label</h3>
+                  </div>
+                  {jumpButton('rfid-tag', 'Tag & Encoding')}
+                </div>
+                <div className="space-y-4 text-muted-foreground">
+                  <Callout title="Saklar Mode di Top Bar (ADMIN / SUPERVISOR)">
+                    Gunakan tombol <strong>Simulasi: ON / Hardware Live</strong> di Top Bar untuk beralih antara mode demo/uji coba dan mode operasional alat RFID fisik. Saat <strong>Hardware Live</strong> aktif, seluruh tombol simulasi disembunyikan dan koneksi EMQX WebSocket diaktifkan otomatis.
+                  </Callout>
+                  <ul className="list-disc pl-5 space-y-2">
+                    <li><strong className="text-foreground">USB Desktop RFID Encoder (Simulasi):</strong> Saat Mode Simulasi aktif, modal registrasi tag menampilkan panel LED status, RSSI, live progress batch, suara beep opsional, serta kartu pratinjau EPC.</li>
+                    <li><strong className="text-foreground">Konek USB Serial (WebSerial API):</strong> Saat Mode <code>Hardware Live</code> aktif, halaman <em>Tag &amp; Encoding</em>, <em>Picking &amp; Packing</em>, dan <em>Kasir POS</em> menyediakan tombol <strong>Konek USB Serial</strong> (Chrome/Edge) untuk membaca EPC 24-hex langsung dari port COM reader.</li>
+                    <li><strong className="text-foreground">Cetak Label Barcode + EPC:</strong> Klik tombol <strong>Cetak Label</strong> di <em>Tag &amp; Encoding</em> atau <strong>Label</strong> di <em>Master Box</em> untuk mencetak stiker Code128 + EPC 24-hex siap printer label/thermal.</li>
+                  </ul>
+                </div>
+              </>
+            )}
+
+            {activeDoc === 'assets-reports' && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+                  <div>
+                    <Badge variant="secondary" className="mb-2">MVP 4 — Aset &amp; Analitik</Badge>
+                    <h3 className="text-xl font-bold text-foreground">Manajemen Aset, Laporan &amp; Jurnal Akuntansi</h3>
+                  </div>
+                  <div className="flex gap-2">
+                    {jumpButton('aset', 'Manajemen Aset')}
+                    {jumpButton('laporan', 'Laporan & Akuntansi')}
+                  </div>
+                </div>
+                <div className="space-y-4 text-muted-foreground">
+                  <div>
+                    <h4 className="font-bold text-foreground mb-1">1. Manajemen Aset Perusahaan</h4>
+                    <ul className="list-disc pl-5 space-y-1.5">
+                      <li><strong className="text-foreground">Daftar Aset &amp; Penyusutan:</strong> Daftarkan aset (laptop, handheld, forklift) beserta PIC, lokasi, harga perolehan, umur ekonomis, dan nilai residu. Sistem otomatis menghitung penyusutan garis lurus dan <strong>Nilai Buku Bersih</strong>.</li>
+                      <li><strong className="text-foreground">Peminjaman &amp; Pengembalian:</strong> Gunakan tombol <em>Pinjam</em> (check-out peminjam) dan <em>Kembalikan</em> (check-in) dengan riwayat lengkap.</li>
+                      <li><strong className="text-foreground">Maintenance:</strong> Catat biaya servis berkala dan status perbaikan (<code>MAINTENANCE</code>).</li>
+                    </ul>
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-foreground mb-1">2. Laporan Lengkap &amp; Jurnal Akuntansi</h4>
+                    <p>Halaman <em>Laporan &amp; Akuntansi</em> menyajikan 6 tab laporan real dari Supabase (<strong>Akuntansi &amp; Jurnal</strong>, <strong>Stok &amp; Valuasi</strong>, <strong>Pergerakan Ledger</strong>, <strong>Selisih Opname</strong>, <strong>Insiden Gate</strong>, dan <strong>Penjualan POS</strong>) serta tombol <strong>Ekspor Jurnal CSV</strong> siap impor ke pembukuan.</p>
+                  </div>
+                  <Callout tone="warn" title="Notifikasi Stok Menipis di Top Bar">
+                    Ikon lonceng di Top Bar otomatis menampilkan jumlah SKU dengan stok di bawah batas minimum (<code>min_stock_threshold</code>) beserta pintasan <strong>Buat GRN →</strong>.
+                  </Callout>
+                </div>
+              </>
+            )}
+
             {activeDoc === 'tech-ref' && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
@@ -731,6 +796,10 @@ export default function HelpDocsPage({ switchTab }) {
                         <tr><td className="p-3">wms/stock/realtime</td><td className="p-3 font-sans text-muted-foreground">Pembaruan stok langsung setelah Putaway, Box, Outbound, & Opname.</td></tr>
                         <tr><td className="p-3">wms/pos/live-scan</td><td className="p-3 font-sans text-muted-foreground">Stream pembacaan RFID Desktop langsung ke keranjang Kasir POS.</td></tr>
                         <tr><td className="p-3">wms/gate/alarm & wms/gate/exit</td><td className="p-3 font-sans text-muted-foreground">Notifikasi real-time insiden sirine breach atau barang sah keluar gerbang.</td></tr>
+                        <tr><td className="p-3">wms/encoder/live-read & wms/picking/live-scan</td><td className="p-3 font-sans text-muted-foreground">Stream pembacaan hardware RFID encoder &amp; handheld picking via EMQX.</td></tr>
+                        <tr><td className="p-3">POST /api/hardware/rfid-event</td><td className="p-3 font-sans text-muted-foreground">Bridge HTTP untuk reader USB/Serial/SDK lokal menuju pipeline MQTT &amp; Gate.</td></tr>
+                        <tr><td className="p-3">GET /api/assets &amp; /api/assets/:id/*</td><td className="p-3 font-sans text-muted-foreground">CRUD aset, peminjaman, maintenance, &amp; perhitungan penyusutan garis lurus.</td></tr>
+                        <tr><td className="p-3">GET /api/reports/overview</td><td className="p-3 font-sans text-muted-foreground">Laporan valuasi stok, mutasi, opname, insiden gate, POS, &amp; jurnal akuntansi.</td></tr>
                         <tr><td className="p-3">GET /api/dashboard/summary</td><td className="p-3 font-sans text-muted-foreground">KPI stok konsisten (In-Rack, Staging, Ledger), grafik 7/30 hari, & analitik real-time.</td></tr>
                         <tr><td className="p-3">GET/PUT/DELETE /api/locations</td><td className="p-3 font-sans text-muted-foreground">Denah rak beserta isi Box & Tag, edit kapasitas, dan hapus rak kosong.</td></tr>
                       </tbody>
