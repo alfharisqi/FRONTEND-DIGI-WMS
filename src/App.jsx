@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
 import {
   LayoutDashboard,
   Truck,
@@ -34,19 +34,20 @@ import { toast as sonnerToast } from 'sonner';
 import { createMqttSubscription } from './config/mqttClient';
 import { API_BASE_URL } from './config/api';
 import { tokenStorageKey, userStorageKey } from './config/authSession';
-import DashboardOverviewPage from './modules/orang4-dashboard/DashboardOverviewPage';
 import LoginPage from './modules/orang4-dashboard/LoginPage';
-import InboundTaggingPage from './modules/orang1-inbound/InboundTaggingPage';
 import { inboundRequest, newSku } from './modules/orang1-inbound/api';
-import PickingPackingPage from './modules/orang1-picking/PickingPackingPage';
-import InventoryLedgerPage from './modules/orang2-inventory/InventoryLedgerPage';
-import StockByRackPage from './modules/orang2-inventory/StockByRackPage';
-import StockOpnamePage from './modules/orang3-opname/StockOpnamePage';
-import PosPage from './modules/orang3-opname/PosPage';
-import ReturnPage from './modules/orang3-opname/ReturnPage';
-import GateSecurityPage from './modules/orang4-dashboard/GateSecurityPage';
-import MasterBoxPage from './modules/orang4-dashboard/MasterBoxPage';
-import HelpDocsPage from './modules/orang4-dashboard/HelpDocsPage';
+
+const DashboardOverviewPage = lazy(() => import('./modules/orang4-dashboard/DashboardOverviewPage'));
+const InboundTaggingPage = lazy(() => import('./modules/orang1-inbound/InboundTaggingPage'));
+const PickingPackingPage = lazy(() => import('./modules/orang1-picking/PickingPackingPage'));
+const InventoryLedgerPage = lazy(() => import('./modules/orang2-inventory/InventoryLedgerPage'));
+const StockByRackPage = lazy(() => import('./modules/orang2-inventory/StockByRackPage'));
+const StockOpnamePage = lazy(() => import('./modules/orang3-opname/StockOpnamePage'));
+const PosPage = lazy(() => import('./modules/orang3-opname/PosPage'));
+const ReturnPage = lazy(() => import('./modules/orang3-opname/ReturnPage'));
+const GateSecurityPage = lazy(() => import('./modules/orang4-dashboard/GateSecurityPage'));
+const MasterBoxPage = lazy(() => import('./modules/orang4-dashboard/MasterBoxPage'));
+const HelpDocsPage = lazy(() => import('./modules/orang4-dashboard/HelpDocsPage'));
 import GuidebookButton from './components/GuidebookButton';
 import { startInteractiveGuidebook } from './lib/guidebook';
 import { AppSidebar } from './components/layout/AppSidebar';
@@ -679,7 +680,15 @@ export default function App() {
                 </Badge>
               </div>
             )}
-            {renderMainContent()}
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center p-12 text-sm text-muted-foreground">
+                  Memuat modul...
+                </div>
+              }
+            >
+              {renderMainContent()}
+            </Suspense>
           </div>
         </main>
       </div>
