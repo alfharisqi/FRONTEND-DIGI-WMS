@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { DataTable } from '@/components/ui/data-table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pickingRequest, validatePickingSelection } from './api';
-import { inboundRequest } from '../orang1-inbound/api';
+import { inboundRequest } from '../inbound/api';
 import { connectWebSerialReader, isWebSerialSupported } from '../../utils/rfidHardware';
 import CancellationDialog, { CancellationAudit } from './CancellationDialog';
 import PackingDetailsDialog from './PackingDetailsDialog';

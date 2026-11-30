@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-const result = await build({ entryPoints: ['src/modules/orang1-inbound/api.js'], bundle: true, write: false, format: 'esm', define: {
+const result = await build({ entryPoints: ['src/modules/inbound/api.js'], bundle: true, write: false, format: 'esm', define: {
   'import.meta.env.VITE_API_URL': JSON.stringify('http://test.local/api'),
   'import.meta.env.VITE_DIGIWMS_LOCAL_DEV': JSON.stringify('true'),
 } });
