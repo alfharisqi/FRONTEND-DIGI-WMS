@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, lazy, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   LayoutDashboard,
   Truck,
@@ -193,7 +193,7 @@ export default function App() {
     setShowNewCategoryInput(false);
   };
 
-  const showNotification = (message, type = 'success') => {
+  const showNotification = useCallback((message, type = 'success') => {
     if (type === 'error') {
       sonnerToast.error(message);
     } else if (type === 'info') {
@@ -201,7 +201,7 @@ export default function App() {
     } else {
       sonnerToast.success(message);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const sub = createMqttSubscription(

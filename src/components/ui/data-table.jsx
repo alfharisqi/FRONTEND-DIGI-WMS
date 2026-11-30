@@ -29,14 +29,16 @@ function parseRowDate(raw) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+const EMPTY_ARRAY = [];
+
 export function DataTable({
-  data = [],
-  columns = [],
+  data = EMPTY_ARRAY,
+  columns = EMPTY_ARRAY,
   searchPlaceholder = 'Cari data...',
   externalSearch = '',
-  initialSorting = [],
+  initialSorting = EMPTY_ARRAY,
   dateField = null,
-  filters = [],
+  filters = EMPTY_ARRAY,
   toolbarActions = null,
   emptyMessage = 'Tidak ada data yang cocok.',
   defaultPageSize = 10,

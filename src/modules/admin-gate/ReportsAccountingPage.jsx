@@ -51,6 +51,30 @@ export default function ReportsAccountingPage({ showNotification }) {
   };
 
   const acc = data?.accounting_summary || {};
+  const journalEntries = useMemo(
+    () => (Array.isArray(acc.journal_entries) ? acc.journal_entries : []),
+    [acc.journal_entries]
+  );
+  const stockValuation = useMemo(
+    () => (Array.isArray(data?.stock_valuation) ? data.stock_valuation : []),
+    [data?.stock_valuation]
+  );
+  const movements = useMemo(
+    () => (Array.isArray(data?.movements) ? data.movements : []),
+    [data?.movements]
+  );
+  const opnameSessions = useMemo(
+    () => (Array.isArray(data?.opname_sessions) ? data.opname_sessions : []),
+    [data?.opname_sessions]
+  );
+  const gateIncidents = useMemo(
+    () => (Array.isArray(data?.gate_incidents) ? data.gate_incidents : []),
+    [data?.gate_incidents]
+  );
+  const posSales = useMemo(
+    () => (Array.isArray(data?.pos_sales) ? data.pos_sales : []),
+    [data?.pos_sales]
+  );
 
   const accountingColumns = useMemo(
     () => [
@@ -209,7 +233,7 @@ export default function ReportsAccountingPage({ showNotification }) {
             <CardContent>
               <DataTable
                 key="accounting-table"
-                data={Array.isArray(acc.journal_entries) ? acc.journal_entries : []}
+                data={journalEntries}
                 columns={accountingColumns}
                 searchPlaceholder="Cari kode atau nama akun..."
                 emptyMessage="Belum ada data jurnal."
@@ -226,7 +250,7 @@ export default function ReportsAccountingPage({ showNotification }) {
             <CardContent>
               <DataTable
                 key="stock-table"
-                data={Array.isArray(data?.stock_valuation) ? data.stock_valuation : []}
+                data={stockValuation}
                 columns={stockColumns}
                 searchPlaceholder="Cari SKU atau produk..."
               />
@@ -242,7 +266,7 @@ export default function ReportsAccountingPage({ showNotification }) {
             <CardContent>
               <DataTable
                 key="movements-table"
-                data={Array.isArray(data?.movements) ? data.movements : []}
+                data={movements}
                 columns={movementColumns}
                 searchPlaceholder="Cari tipe mutasi, SKU, atau referensi..."
               />
@@ -258,7 +282,7 @@ export default function ReportsAccountingPage({ showNotification }) {
             <CardContent>
               <DataTable
                 key="opname-table"
-                data={Array.isArray(data?.opname_sessions) ? data.opname_sessions : []}
+                data={opnameSessions}
                 columns={opnameColumns}
                 searchPlaceholder="Cari zona atau status opname..."
               />
@@ -274,7 +298,7 @@ export default function ReportsAccountingPage({ showNotification }) {
             <CardContent>
               <DataTable
                 key="gate-table"
-                data={Array.isArray(data?.gate_incidents) ? data.gate_incidents : []}
+                data={gateIncidents}
                 columns={gateColumns}
                 searchPlaceholder="Cari EPC atau keterangan insiden..."
               />
@@ -290,7 +314,7 @@ export default function ReportsAccountingPage({ showNotification }) {
             <CardContent>
               <DataTable
                 key="sales-table"
-                data={Array.isArray(data?.pos_sales) ? data.pos_sales : []}
+                data={posSales}
                 columns={salesColumns}
                 searchPlaceholder="Cari invoice atau pelanggan..."
               />
