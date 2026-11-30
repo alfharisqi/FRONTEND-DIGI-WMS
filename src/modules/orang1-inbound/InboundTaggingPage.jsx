@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCircle2, Copy, Package, Plus, Radio, RefreshCw, Tag, Truck, Volume2, VolumeX, Wifi } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Package, Plus, Printer, Radio, RefreshCw, Tag, Truck, Volume2, VolumeX, Wifi } from 'lucide-react';
 import { inboundRequest, newEpc, newSku, normalizeTag, productForm, receivedLines, selectedProductId, tagTypeDetailField } from './api';
 import { connectWebSerialReader, isWebSerialSupported } from '../../utils/rfidHardware';
+import { printRfidLabels } from '../../utils/printRfidLabels';
 import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
 
@@ -212,14 +213,33 @@ function RfidEncoderSimulator({ sim, soundEnabled, onToggleSound, copiedEpc, onC
               <p className="text-[10px] text-slate-500 uppercase font-semibold">EPC 96-Bit (Hex)</p>
               <p className="font-mono text-xs font-bold tracking-wider text-slate-900">{latestTag.epc}</p>
             </div>
-            <button
-              type="button"
-              onClick={() => onCopyEpc(latestTag.epc)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors"
-            >
-              {copiedEpc === latestTag.epc ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-              <span>{copiedEpc === latestTag.epc ? 'Tersalin!' : 'Salin EPC'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onCopyEpc(latestTag.epc)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors"
+              >
+                {copiedEpc === latestTag.epc ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedEpc === latestTag.epc ? 'Tersalin!' : 'Salin EPC'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  printRfidLabels(
+                    sim.encodedTags.map((t) => ({
+                      epc: t.epc,
+                      productName: t.product_name,
+                      badge: display(t.type),
+                    })),
+                    { title: 'Cetak Label Tag RFID', size: 'tag' }
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-md bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors"
+              >
+                <Printer className="h-3 w-3" />
+                <span>Cetak Label{sim.encodedTags.length > 1 ? ` (${sim.encodedTags.length})` : ''}</span>
+              </button>
+            </div>
           </div>
 
           {sim.encodedTags.length > 1 && (
@@ -501,6 +521,7 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
     {kind === 'grn' && row.status === 'SELESAI' && row.tagging_progress && row.tagging_progress.tagged < row.tagging_progress.total && switchTab && <button type="button" onClick={() => switchTab('rfid-tag')} className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Lanjut Tagging →</button>}
     {kind === 'tag' && ['UNASSIGNED', 'ENCODED'].includes(row.status) && <button type="button" disabled={busy} onClick={() => action(kind, row, 'deactivate')} className="text-xs font-medium text-destructive hover:underline">Tandai Rusak</button>}
     {kind === 'tag' && row.status === 'ENCODED' && row.inbound_purpose && <button type="button" disabled={busy} onClick={() => action(kind, row, 'replace')} className="text-xs font-medium text-primary hover:underline">Ganti EPC</button>}
+    {kind === 'tag' && <button type="button" onClick={() => printRfidLabels([{ epc: row.epc, sku: row.sku, productName: row.product_name, badge: display(row.type) }], { title: `Label RFID ${row.epc}`, size: 'tag' })} className="text-xs font-medium text-slate-700 hover:underline">Cetak Label</button>}
     {kind === 'tag' && row.status === 'ENCODED' && switchTab && <button type="button" onClick={() => switchTab('penyimpanan')} className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">Putaway →</button>}
   </div>, [busy, kind, switchTab]);
 

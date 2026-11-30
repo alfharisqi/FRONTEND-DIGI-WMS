@@ -9,8 +9,10 @@ import {
   CheckCircle2,
   X,
   Layers,
+  Printer,
 } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
+import { printRfidLabels } from '../../utils/printRfidLabels';
 import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -326,6 +328,29 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
           }
           return (
             <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 px-2 text-xs"
+                onClick={() =>
+                  printRfidLabels(
+                    [
+                      {
+                        epc: b.master_epc || b.box_code,
+                        sku: b.sku,
+                        productName: b.product_name || b.sku,
+                        subtitle: `${b.box_code} · ${b.qty_per_box} unit`,
+                        badge: isMaster ? 'MASTER BOX' : 'INNER BOX',
+                      },
+                    ],
+                    { title: `Label ${b.box_code}`, size: 'box' }
+                  )
+                }
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Label</span>
+              </Button>
               <Button
                 type="button"
                 variant="outline"
