@@ -29,6 +29,7 @@ import {
   Boxes,
   BookOpen,
   FlaskConical,
+  Briefcase,
 } from 'lucide-react';
 import { toast as sonnerToast } from 'sonner';
 import { createMqttSubscription } from './config/mqttClient';
@@ -48,6 +49,8 @@ const ReturnPage = lazy(() => import('./modules/pos-opname/ReturnPage'));
 const GateSecurityPage = lazy(() => import('./modules/admin-gate/GateSecurityPage'));
 const MasterBoxPage = lazy(() => import('./modules/admin-gate/MasterBoxPage'));
 const HelpDocsPage = lazy(() => import('./modules/admin-gate/HelpDocsPage'));
+const AssetsPage = lazy(() => import('./modules/assets/AssetsPage'));
+const ReportsAccountingPage = lazy(() => import('./modules/admin-gate/ReportsAccountingPage'));
 import GuidebookButton from './components/GuidebookButton';
 import { startInteractiveGuidebook } from './lib/guidebook';
 import { AppSidebar } from './components/layout/AppSidebar';
@@ -342,7 +345,7 @@ export default function App() {
       ...(isAdminOrSupervisor
         ? [{ id: 'users', label: 'Manajemen User', icon: Users }]
         : []),
-      { id: 'laporan', label: 'Laporan & Analitik', icon: BarChart3 },
+      { id: 'laporan', label: 'Laporan & Akuntansi', icon: BarChart3 },
       { id: 'helpdocs', label: 'Dokumentasi & Panduan', icon: BookOpen },
       { id: 'pengaturan', label: 'Pengaturan', icon: Settings, ...roBadge(isSecurity || isStaff) },
       { id: 'flyer', label: 'Flyer Promosi', icon: ImageIcon },
@@ -368,6 +371,7 @@ export default function App() {
           { id: 'retur', label: 'Retur POS', icon: RotateCcw, ...roBadge(isSecurity) },
           { id: 'rfid-tag', label: 'Tag & Encoding', icon: Tag, ...roBadge(isSecurity) },
           { id: 'master-box', label: 'Master Box (Karton)', icon: Boxes, ...roBadge(isSecurity) },
+          { id: 'aset', label: 'Manajemen Aset', icon: Briefcase, ...roBadge(isSecurity) },
           { id: 'rfid-opname', label: 'Opname Handheld', icon: Radio, ...roBadge(isSecurity) },
           { id: 'rfid-gate', label: 'Gate & Alarm Live', icon: Siren },
           { id: 'gate-security', label: 'Keamanan & Pass', icon: ShieldCheck },
@@ -396,7 +400,15 @@ export default function App() {
   }
 
   const renderMainContent = () => {
-    if (['dashboard', 'users', 'laporan', 'pengaturan', 'flyer'].includes(activeTab)) {
+    if (activeTab === 'aset') {
+      return <AssetsPage showNotification={showNotification} currentUser={currentUser} />;
+    }
+
+    if (activeTab === 'laporan') {
+      return <ReportsAccountingPage showNotification={showNotification} />;
+    }
+
+    if (['dashboard', 'users', 'pengaturan', 'flyer'].includes(activeTab)) {
       return (
         <DashboardOverviewPage
           activeMenu={activeTab}
