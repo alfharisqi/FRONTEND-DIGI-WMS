@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BarChart3, Download, RefreshCw } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
 import { Badge } from '@/components/ui/badge';
@@ -51,6 +51,73 @@ export default function ReportsAccountingPage({ showNotification }) {
   };
 
   const acc = data?.accounting_summary || {};
+
+  const accountingColumns = useMemo(
+    () => [
+      { accessorKey: 'account_code', header: 'Kode Akun', cell: ({ row }) => <span className="font-mono font-bold">{row.original.account_code}</span> },
+      { accessorKey: 'account_name', header: 'Nama Akun' },
+      { accessorKey: 'debit', header: 'Debit', cell: ({ row }) => <span className="font-mono">{formatIDR(row.original.debit)}</span> },
+      { accessorKey: 'credit', header: 'Kredit', cell: ({ row }) => <span className="font-mono">{formatIDR(row.original.credit)}</span> },
+      { accessorKey: 'notes', header: 'Keterangan', cell: ({ row }) => <span className="text-muted-foreground">{row.original.notes}</span> },
+    ],
+    []
+  );
+
+  const stockColumns = useMemo(
+    () => [
+      { accessorKey: 'sku', header: 'SKU', cell: ({ row }) => <span className="font-mono font-semibold">{String(row.original.sku ?? '-')}</span> },
+      { accessorKey: 'name', header: 'Nama Produk', cell: ({ row }) => <span>{String(row.original.name ?? '-')}</span> },
+      { accessorKey: 'in_rack_qty', header: 'Di Rak', cell: ({ row }) => <span className="font-mono">{Number(row.original.in_rack_qty ?? 0)}</span> },
+      { accessorKey: 'staging_qty', header: 'Staging', cell: ({ row }) => <span className="font-mono">{Number(row.original.staging_qty ?? 0)}</span> },
+      { accessorKey: 'unit_price', header: 'Harga Satuan', cell: ({ row }) => <span className="font-mono">{formatIDR(row.original.unit_price)}</span> },
+      { accessorKey: 'total_value', header: 'Total Nilai', cell: ({ row }) => <span className="font-mono font-bold">{formatIDR(row.original.total_value)}</span> },
+    ],
+    []
+  );
+
+  const movementColumns = useMemo(
+    () => [
+      { accessorKey: 'created_at', header: 'Waktu', cell: ({ row }) => <span className="font-mono text-xs">{row.original.created_at ? new Date(row.original.created_at).toLocaleString('id-ID') : '-'}</span> },
+      { accessorKey: 'movement_type', header: 'Tipe Mutasi', cell: ({ row }) => <Badge variant="outline" className="font-mono text-[10px]">{String(row.original.movement_type ?? '-')}</Badge> },
+      { accessorKey: 'sku', header: 'SKU / Produk', cell: ({ row }) => <span>{row.original.sku || '-'} · {row.original.product_name || '-'}</span> },
+      { accessorKey: 'qty_delta', header: 'Qty', cell: ({ row }) => <span className="font-mono font-bold">{Number(row.original.qty_delta ?? row.original.qty_change ?? 0)}</span> },
+      { accessorKey: 'reference_doc', header: 'Referensi', cell: ({ row }) => <span>{String(row.original.reference_doc ?? '-')}</span> },
+    ],
+    []
+  );
+
+  const opnameColumns = useMemo(
+    () => [
+      { accessorKey: 'zone_code', header: 'Zona', cell: ({ row }) => <span className="font-mono font-bold">{String(row.original.zone_code ?? '-')}</span> },
+      { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Badge variant="outline">{String(row.original.status ?? '-')}</Badge> },
+      { accessorKey: 'expected_count', header: 'Ekspektasi', cell: ({ row }) => <span className="font-mono">{Number(row.original.expected_count ?? 0)}</span> },
+      { accessorKey: 'scanned_count', header: 'Terpindai', cell: ({ row }) => <span className="font-mono">{Number(row.original.scanned_count ?? 0)}</span> },
+      { accessorKey: 'created_at', header: 'Waktu', cell: ({ row }) => <span className="font-mono text-xs">{row.original.created_at ? new Date(row.original.created_at).toLocaleString('id-ID') : '-'}</span> },
+    ],
+    []
+  );
+
+  const gateColumns = useMemo(
+    () => [
+      { accessorKey: 'created_at', header: 'Waktu', cell: ({ row }) => <span className="font-mono text-xs">{row.original.created_at ? new Date(row.original.created_at).toLocaleString('id-ID') : '-'}</span> },
+      { accessorKey: 'epc', header: 'EPC', cell: ({ row }) => <span className="font-mono font-semibold">{String(row.original.epc ?? '-')}</span> },
+      { accessorKey: 'severity', header: 'Severity', cell: ({ row }) => <Badge variant="destructive">{String(row.original.severity ?? 'CRITICAL')}</Badge> },
+      { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Badge variant="outline">{String(row.original.status ?? '-')}</Badge> },
+      { accessorKey: 'message', header: 'Keterangan', cell: ({ row }) => <span>{String(row.original.message ?? '-')}</span> },
+    ],
+    []
+  );
+
+  const salesColumns = useMemo(
+    () => [
+      { accessorKey: 'invoice_no', header: 'No. Invoice', cell: ({ row }) => <span className="font-mono font-bold">{String(row.original.invoice_no ?? '-')}</span> },
+      { accessorKey: 'customer_name', header: 'Pelanggan', cell: ({ row }) => <span>{String(row.original.customer_name ?? 'Umum')}</span> },
+      { accessorKey: 'payment_method', header: 'Metode', cell: ({ row }) => <span>{String(row.original.payment_method ?? '-')}</span> },
+      { accessorKey: 'total_amount', header: 'Total', cell: ({ row }) => <span className="font-mono font-bold">{formatIDR(row.original.total_amount)}</span> },
+      { accessorKey: 'created_at', header: 'Waktu', cell: ({ row }) => <span className="font-mono text-xs">{row.original.created_at ? new Date(row.original.created_at).toLocaleString('id-ID') : '-'}</span> },
+    ],
+    []
+  );
 
   return (
     <div className="space-y-6">
@@ -141,14 +208,9 @@ export default function ReportsAccountingPage({ showNotification }) {
             </CardHeader>
             <CardContent>
               <DataTable
-                data={acc.journal_entries || []}
-                columns={[
-                  { accessorKey: 'account_code', header: 'Kode Akun', cell: ({ row }) => <span className="font-mono font-bold">{row.original.account_code}</span> },
-                  { accessorKey: 'account_name', header: 'Nama Akun' },
-                  { accessorKey: 'debit', header: 'Debit', cell: ({ row }) => <span className="font-mono">{formatIDR(row.original.debit)}</span> },
-                  { accessorKey: 'credit', header: 'Kredit', cell: ({ row }) => <span className="font-mono">{formatIDR(row.original.credit)}</span> },
-                  { accessorKey: 'notes', header: 'Keterangan', cell: ({ row }) => <span className="text-muted-foreground">{row.original.notes}</span> },
-                ]}
+                key="accounting-table"
+                data={Array.isArray(acc.journal_entries) ? acc.journal_entries : []}
+                columns={accountingColumns}
                 searchPlaceholder="Cari kode atau nama akun..."
                 emptyMessage="Belum ada data jurnal."
               />
@@ -163,15 +225,9 @@ export default function ReportsAccountingPage({ showNotification }) {
             </CardHeader>
             <CardContent>
               <DataTable
-                data={data?.stock_valuation || []}
-                columns={[
-                  { accessorKey: 'sku', header: 'SKU', cell: ({ row }) => <span className="font-mono font-semibold">{row.original.sku}</span> },
-                  { accessorKey: 'name', header: 'Nama Produk' },
-                  { accessorKey: 'in_rack_qty', header: 'Di Rak', cell: ({ row }) => <span className="font-mono">{row.original.in_rack_qty}</span> },
-                  { accessorKey: 'staging_qty', header: 'Staging', cell: ({ row }) => <span className="font-mono">{row.original.staging_qty}</span> },
-                  { accessorKey: 'unit_price', header: 'Harga Satuan', cell: ({ row }) => <span className="font-mono">{formatIDR(row.original.unit_price)}</span> },
-                  { accessorKey: 'total_value', header: 'Total Nilai', cell: ({ row }) => <span className="font-mono font-bold">{formatIDR(row.original.total_value)}</span> },
-                ]}
+                key="stock-table"
+                data={Array.isArray(data?.stock_valuation) ? data.stock_valuation : []}
+                columns={stockColumns}
                 searchPlaceholder="Cari SKU atau produk..."
               />
             </CardContent>
@@ -185,14 +241,9 @@ export default function ReportsAccountingPage({ showNotification }) {
             </CardHeader>
             <CardContent>
               <DataTable
-                data={data?.movements || []}
-                columns={[
-                  { accessorKey: 'created_at', header: 'Waktu', cell: ({ row }) => <span className="font-mono text-xs">{row.original.created_at ? new Date(row.original.created_at).toLocaleString('id-ID') : '-'}</span> },
-                  { accessorKey: 'movement_type', header: 'Tipe Mutasi', cell: ({ row }) => <Badge variant="outline" className="font-mono text-[10px]">{row.original.movement_type}</Badge> },
-                  { accessorKey: 'sku', header: 'SKU / Produk', cell: ({ row }) => <span>{row.original.sku || '-'} · {row.original.product_name || '-'}</span> },
-                  { accessorKey: 'qty_delta', header: 'Qty', cell: ({ row }) => <span className="font-mono font-bold">{row.original.qty_delta}</span> },
-                  { accessorKey: 'reference_doc', header: 'Referensi' },
-                ]}
+                key="movements-table"
+                data={Array.isArray(data?.movements) ? data.movements : []}
+                columns={movementColumns}
                 searchPlaceholder="Cari tipe mutasi, SKU, atau referensi..."
               />
             </CardContent>
@@ -206,14 +257,9 @@ export default function ReportsAccountingPage({ showNotification }) {
             </CardHeader>
             <CardContent>
               <DataTable
-                data={data?.opname_sessions || []}
-                columns={[
-                  { accessorKey: 'zone_code', header: 'Zona', cell: ({ row }) => <span className="font-mono font-bold">{row.original.zone_code}</span> },
-                  { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Badge variant="outline">{row.original.status}</Badge> },
-                  { accessorKey: 'expected_count', header: 'Ekspektasi', cell: ({ row }) => <span className="font-mono">{row.original.expected_count ?? 0}</span> },
-                  { accessorKey: 'scanned_count', header: 'Terpindai', cell: ({ row }) => <span className="font-mono">{row.original.scanned_count ?? 0}</span> },
-                  { accessorKey: 'created_at', header: 'Waktu', cell: ({ row }) => <span className="font-mono text-xs">{row.original.created_at ? new Date(row.original.created_at).toLocaleString('id-ID') : '-'}</span> },
-                ]}
+                key="opname-table"
+                data={Array.isArray(data?.opname_sessions) ? data.opname_sessions : []}
+                columns={opnameColumns}
                 searchPlaceholder="Cari zona atau status opname..."
               />
             </CardContent>
@@ -227,14 +273,9 @@ export default function ReportsAccountingPage({ showNotification }) {
             </CardHeader>
             <CardContent>
               <DataTable
-                data={data?.gate_incidents || []}
-                columns={[
-                  { accessorKey: 'created_at', header: 'Waktu', cell: ({ row }) => <span className="font-mono text-xs">{row.original.created_at ? new Date(row.original.created_at).toLocaleString('id-ID') : '-'}</span> },
-                  { accessorKey: 'epc', header: 'EPC', cell: ({ row }) => <span className="font-mono font-semibold">{row.original.epc}</span> },
-                  { accessorKey: 'severity', header: 'Severity', cell: ({ row }) => <Badge variant="destructive">{row.original.severity}</Badge> },
-                  { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Badge variant="outline">{row.original.status}</Badge> },
-                  { accessorKey: 'message', header: 'Keterangan' },
-                ]}
+                key="gate-table"
+                data={Array.isArray(data?.gate_incidents) ? data.gate_incidents : []}
+                columns={gateColumns}
                 searchPlaceholder="Cari EPC atau keterangan insiden..."
               />
             </CardContent>
@@ -248,14 +289,9 @@ export default function ReportsAccountingPage({ showNotification }) {
             </CardHeader>
             <CardContent>
               <DataTable
-                data={data?.pos_sales || []}
-                columns={[
-                  { accessorKey: 'invoice_no', header: 'No. Invoice', cell: ({ row }) => <span className="font-mono font-bold">{row.original.invoice_no}</span> },
-                  { accessorKey: 'customer_name', header: 'Pelanggan' },
-                  { accessorKey: 'payment_method', header: 'Metode' },
-                  { accessorKey: 'total_amount', header: 'Total', cell: ({ row }) => <span className="font-mono font-bold">{formatIDR(row.original.total_amount)}</span> },
-                  { accessorKey: 'created_at', header: 'Waktu', cell: ({ row }) => <span className="font-mono text-xs">{row.original.created_at ? new Date(row.original.created_at).toLocaleString('id-ID') : '-'}</span> },
-                ]}
+                key="sales-table"
+                data={Array.isArray(data?.pos_sales) ? data.pos_sales : []}
+                columns={salesColumns}
                 searchPlaceholder="Cari invoice atau pelanggan..."
               />
             </CardContent>
