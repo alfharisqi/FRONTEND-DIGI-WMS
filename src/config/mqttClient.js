@@ -11,43 +11,59 @@ export function createMqttSubscription(onEvent, onStatusChange, options = {}) {
   }
 
   const clientId = 'digiwms_web_' + Math.random().toString(16).substring(2, 8);
-  const client = mqtt.connect(EMQX_WS_URL, {
-    clientId,
-    clean: true,
-    connectTimeout: 3000,
-    reconnectPeriod: 0,
-  });
+  let client = null;
+  let disposed = false;
 
-  client.on('connect', () => {
-    if (onStatusChange) onStatusChange(true);
-    client.subscribe(['digiwms/#', 'wms/#'], { qos: 0 });
-  });
+  // Tunda 120ms agar React StrictMode mount-unmount cepat tidak memutus WebSocket saat CONNECTING
+  const timer = setTimeout(() => {
+    if (disposed) return;
+    client = mqtt.connect(EMQX_WS_URL, {
+      clientId,
+      clean: true,
+      connectTimeout: 3000,
+      reconnectPeriod: 0,
+    });
 
-  client.on('error', () => {
-    if (onStatusChange) onStatusChange(false);
-    client.end(true);
-  });
-
-  client.on('close', () => {
-    if (onStatusChange) onStatusChange(false);
-  });
-
-  client.on('message', (topic, payloadBuffer) => {
-    try {
-      const payload = JSON.parse(payloadBuffer.toString());
-      if (onEvent) {
-        onEvent({
-          topic,
-          payload,
-          receivedAt: new Date().toLocaleTimeString('id-ID'),
-        });
+    client.on('connect', () => {
+      if (disposed) {
+        client.end(true);
+        return;
       }
-    } catch {
-      // Ignore malformed JSON
-    }
-  });
+      if (onStatusChange) onStatusChange(true);
+      client.subscribe(['digiwms/#', 'wms/#'], { qos: 0 });
+    });
+
+    client.on('error', () => {
+      if (!disposed && onStatusChange) onStatusChange(false);
+      client?.end(true);
+    });
+
+    client.on('close', () => {
+      if (!disposed && onStatusChange) onStatusChange(false);
+    });
+
+    client.on('message', (topic, payloadBuffer) => {
+      if (disposed) return;
+      try {
+        const payload = JSON.parse(payloadBuffer.toString());
+        if (onEvent) {
+          onEvent({
+            topic,
+            payload,
+            receivedAt: new Date().toLocaleTimeString('id-ID'),
+          });
+        }
+      } catch {
+        // Ignore malformed JSON
+      }
+    });
+  }, 120);
 
   return {
-    disconnect: () => client.end(true),
+    disconnect: () => {
+      disposed = true;
+      clearTimeout(timer);
+      if (client) client.end(true);
+    },
   };
 }
