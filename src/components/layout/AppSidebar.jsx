@@ -13,8 +13,19 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
+function DigiWmsBoxIcon({ className = '' }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('material-symbols-outlined leading-none select-none text-[18px]', className)}
+    >
+      box
+    </span>
+  );
+}
+
 const WORKSPACES = [
-  { id: 'main', name: 'DIGI WMS', plan: 'Enterprise RFID + POS', icon: Command },
+  { id: 'main', name: 'DIGI WMS', plan: 'Enterprise RFID + POS', icon: DigiWmsBoxIcon },
   { id: 'rack', name: 'Gudang Zona A–D', plan: 'Putaway & Stock Ledger', icon: Warehouse },
   { id: 'gate', name: 'RFID Gate Terminal', plan: 'UHF 920–923 MHz Live', icon: Radio },
 ];

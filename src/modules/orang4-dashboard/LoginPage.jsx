@@ -77,7 +77,12 @@ export default function LoginPage({ onLoginSuccess }) {
       <div className="relative hidden flex-col justify-between bg-muted/40 p-10 border-r lg:flex dark:bg-card">
         <div className="flex items-center gap-2.5 text-lg font-semibold">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Command className="h-4 w-4" />
+            <span
+              aria-hidden="true"
+              className="material-symbols-outlined text-[18px] leading-none select-none"
+            >
+              box
+            </span>
           </div>
           <span>DIGI WMS</span>
           <Badge variant="secondary" className="ml-1 font-mono text-[10px]">
@@ -159,7 +164,12 @@ export default function LoginPage({ onLoginSuccess }) {
       <div className="flex flex-col items-center justify-center p-6 sm:p-10">
         <div className="mb-6 flex items-center gap-2 lg:hidden">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Command className="h-4 w-4" />
+            <span
+              aria-hidden="true"
+              className="material-symbols-outlined text-[18px] leading-none select-none"
+            >
+              box
+            </span>
           </div>
           <span className="text-lg font-bold tracking-tight">DIGI WMS</span>
         </div>
