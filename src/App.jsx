@@ -393,6 +393,7 @@ export default function App() {
           searchQuery={globalSearch}
           showNotification={showNotification}
           simulationMode={simulationMode}
+          switchTab={switchTab}
         />
       );
     }
@@ -414,6 +415,7 @@ export default function App() {
           searchQuery={globalSearch}
           showNotification={showNotification}
           simulationMode={simulationMode}
+          switchTab={switchTab}
         />
       );
     }
@@ -425,6 +427,7 @@ export default function App() {
           lastEvent={lastEvent}
           searchQuery={globalSearch}
           showNotification={showNotification}
+          switchTab={switchTab}
         />
       );
     }

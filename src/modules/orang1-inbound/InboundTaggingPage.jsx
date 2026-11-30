@@ -248,7 +248,7 @@ function RfidEncoderSimulator({ sim, soundEnabled, onToggleSound, copiedEpc, onC
   );
 }
 
-export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEvent, searchQuery = '', showNotification, simulationMode = true }) {
+export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEvent, searchQuery = '', showNotification, simulationMode = true, switchTab }) {
   const [products, setProducts] = useState([]), [grns, setGrns] = useState([]), [tags, setTags] = useState([]);
   const [stock, setStock] = useState({ ledger: null, racks: null });
   const [loading, setLoading] = useState(true), [loadErrors, setLoadErrors] = useState([]);
@@ -452,9 +452,11 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
     {(kind === 'product' || (kind === 'grn' && row.status === 'MENUNGGU_VERIFIKASI' && row.has_sku_lines) || (kind === 'tag' && ['UNASSIGNED', 'ENCODED'].includes(row.status))) && <button type="button" disabled={busy} onClick={() => openForm(kind, row)} className="text-xs font-medium text-primary hover:underline disabled:opacity-50">Edit</button>}
     {kind === 'product' && <button type="button" disabled={busy} onClick={() => action(kind, row, 'delete')} className="text-xs font-medium text-destructive hover:underline">Hapus</button>}
     {kind === 'grn' && row.status === 'MENUNGGU_VERIFIKASI' && <>{row.has_sku_lines && <button type="button" disabled={busy} onClick={() => action(kind, row, 'verify')} className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline">Verifikasi</button>}<button type="button" disabled={busy} onClick={() => action(kind, row, 'cancel')} className="text-xs font-medium text-destructive hover:underline">Batalkan</button></>}
+    {kind === 'grn' && row.status === 'SELESAI' && row.tagging_progress && row.tagging_progress.tagged < row.tagging_progress.total && switchTab && <button type="button" onClick={() => switchTab('rfid-tag')} className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Lanjut Tagging →</button>}
     {kind === 'tag' && ['UNASSIGNED', 'ENCODED'].includes(row.status) && <button type="button" disabled={busy} onClick={() => action(kind, row, 'deactivate')} className="text-xs font-medium text-destructive hover:underline">Tandai Rusak</button>}
     {kind === 'tag' && row.status === 'ENCODED' && row.inbound_purpose && <button type="button" disabled={busy} onClick={() => action(kind, row, 'replace')} className="text-xs font-medium text-primary hover:underline">Ganti EPC</button>}
-  </div>, [busy, kind]);
+    {kind === 'tag' && row.status === 'ENCODED' && switchTab && <button type="button" onClick={() => switchTab('penyimpanan')} className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">Putaway →</button>}
+  </div>, [busy, kind, switchTab]);
 
   const tableColumns = useMemo(() => {
     if (kind === 'product') {
@@ -678,6 +680,18 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
               >
                 Selesai &amp; Tutup
               </button>
+              {switchTab && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    switchTab('penyimpanan');
+                  }}
+                  className={`${buttonClass} bg-blue-600 text-white hover:bg-blue-700`}
+                >
+                  Lanjut Putaway ke Rak →
+                </button>
+              )}
             </>
           ) : (
             <>

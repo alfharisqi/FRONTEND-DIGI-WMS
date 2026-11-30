@@ -41,6 +41,7 @@ export default function InventoryLedgerPage({
   const [pickingOrders, setPickingOrders] = useState([]);
   const [posOrders, setPosOrders] = useState([]);
   const [selectedPutawayEpcs, setSelectedPutawayEpcs] = useState([]);
+  const [putawaySkuFilter, setPutawaySkuFilter] = useState('');
   const [isBulkPutaway, setIsBulkPutaway] = useState(false);
 
   // Riwayat pengiriman dimuat dari backend Outbound.
@@ -1544,6 +1545,8 @@ export default function InventoryLedgerPage({
               .map((t) => ({
                 key: t.id || t.epc,
                 code: t.epc,
+                sku: t.sku || 'TANPA_SKU',
+                productName: t.product_name || 'Tag ENCODED',
                 isBox: false,
                 label: t.epc,
                 sublabel: `${t.sku || ''} ${t.product_name || 'Tag ENCODED'}`.trim(),
@@ -1554,12 +1557,25 @@ export default function InventoryLedgerPage({
               .map((b) => ({
                 key: b.id || b.box_code,
                 code: b.master_epc || b.box_code,
+                sku: b.sku || 'TANPA_SKU',
+                productName: b.product_name || b.sku || 'Box',
                 isBox: true,
                 label: `${b.box_code} (${b.product_name || b.sku})`,
                 sublabel: `EPC: ${b.master_epc} · ${b.qty_per_box} unit · ${b.location_code ? `Rak ${b.location_code}` : 'Staging INB01'}`,
                 badge: b.box_level === 'MASTER' ? 'MASTER BOX' : 'INNER BOX',
               }));
             const allPutawayCandidates = [...readyPutawayBoxes, ...readyPutawayTags];
+            const skuOptions = Array.from(
+              new Map(
+                allPutawayCandidates.map((item) => [
+                  item.sku,
+                  { sku: item.sku, productName: item.productName },
+                ])
+              ).values()
+            );
+            const filteredCandidates = putawaySkuFilter
+              ? allPutawayCandidates.filter((item) => item.sku === putawaySkuFilter)
+              : allPutawayCandidates;
 
             return (
               <>
@@ -1574,6 +1590,31 @@ export default function InventoryLedgerPage({
                   </div>
                   {allPutawayCandidates.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
+                      <select
+                        value={putawaySkuFilter}
+                        onChange={(e) => setPutawaySkuFilter(e.target.value)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium text-xs"
+                      >
+                        <option value="">Semua SKU ({allPutawayCandidates.length})</option>
+                        {skuOptions.map((opt) => (
+                          <option key={opt.sku} value={opt.sku}>
+                            {opt.sku} — {opt.productName}
+                          </option>
+                        ))}
+                      </select>
+                      {putawaySkuFilter && filteredCandidates.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedPutawayEpcs((prev) => [
+                              ...new Set([...prev, ...filteredCandidates.map((c) => c.code)]),
+                            ])
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold transition"
+                        >
+                          Pilih Semua SKU Ini ({filteredCandidates.length})
+                        </button>
+                      )}
                       {readyPutawayBoxes.length > 0 && (
                         <button
                           type="button"
@@ -1605,9 +1646,9 @@ export default function InventoryLedgerPage({
                   )}
                 </div>
 
-                {allPutawayCandidates.length > 0 && (
+                {filteredCandidates.length > 0 && (
                   <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl p-2.5 bg-slate-50 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {allPutawayCandidates.map((item) => {
+                    {filteredCandidates.map((item) => {
                       const checked = selectedPutawayEpcs.includes(item.code);
                       return (
                         <label

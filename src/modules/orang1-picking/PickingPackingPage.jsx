@@ -47,7 +47,7 @@ function RackList({ locations }) {
   );
 }
 
-function OrderCard({ order, column, open }) {
+function OrderCard({ order, column, open, switchTab }) {
   const shipped = order.status === 'DIKIRIM';
   const exited = order.shipping_stage === 'EXITED';
   const ready = order.status === 'SIAP_PACKING';
@@ -89,7 +89,16 @@ function OrderCard({ order, column, open }) {
       <Progress order={order} />
       <div className="flex flex-wrap gap-2">
         <button className={secondary} onClick={() => open(order.id, 'detail')}>Detail</button>
-        {!shipped && (
+        {!shipped && complete && switchTab && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-700 transition-colors"
+            onClick={() => switchTab('pengiriman')}
+          >
+            <Send size={14} /> Buat Pengiriman →
+          </button>
+        )}
+        {!shipped && !complete && (
           <button className={primary} disabled={ready && !picked} onClick={() => open(order.id, ready ? 'packing' : 'scan')}>{action}</button>
         )}
         {order.can_cancel === true && (
@@ -424,7 +433,7 @@ function OrderDialog({ order, close, onScan, onReload, needsReload, notify, simu
   );
 }
 
-export default function PickingPackingPage({ searchQuery = '', showNotification, simulationMode = true }) {
+export default function PickingPackingPage({ searchQuery = '', showNotification, simulationMode = true, switchTab }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -684,7 +693,7 @@ export default function PickingPackingPage({ searchQuery = '', showNotification,
                       {column.label} <span className="ml-auto text-xs text-slate-500">{cards.length}</span>
                     </h3>
                     <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
-                      {visibleCards.map(order => <OrderCard key={order.id} order={order} column={column} open={openOrder} />)}
+                      {visibleCards.map(order => <OrderCard key={order.id} order={order} column={column} open={openOrder} switchTab={switchTab} />)}
                       {!cards.length && <p className="rounded-lg border border-dashed border-slate-200 p-4 text-xs text-slate-500">Tidak ada pesanan pada kolom ini.</p>}
                     </div>
                     {cards.length > 5 && (
