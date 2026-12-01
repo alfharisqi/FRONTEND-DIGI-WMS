@@ -387,7 +387,20 @@ export default function AssetsPage({ showNotification, currentUser }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <Label>Kode Aset (Opsional)</Label>
-                    <Input placeholder="Auto AST-2026-..." value={createForm.asset_code} onChange={(e) => setCreateForm({ ...createForm, asset_code: e.target.value.toUpperCase() })} />
+                    <div className="flex gap-2">
+                      <Input placeholder="Auto AST-2026-..." value={createForm.asset_code} onChange={(e) => setCreateForm({ ...createForm, asset_code: e.target.value.toUpperCase() })} />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="shrink-0"
+                        onClick={() => {
+                          const code = `AST-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+                          setCreateForm((prev) => ({ ...prev, asset_code: code }));
+                        }}
+                      >
+                        Generate
+                      </Button>
+                    </div>
                   </div>
                   <div>
                     <Label>Nama Aset *</Label>
