@@ -1957,6 +1957,7 @@ export default function InventoryLedgerPage({
 
         <div data-tour="inventory-main-section">
           <DataTable
+            key="pengiriman-table"
             data={shippingList}
             columns={shipColumns}
             externalSearch={searchQuery}
@@ -2341,6 +2342,7 @@ export default function InventoryLedgerPage({
 
       <div data-tour="inventory-main-section">
         <DataTable
+          key="ledger-table"
           data={ledger}
           columns={ledgerColumns}
           externalSearch={searchQuery}
