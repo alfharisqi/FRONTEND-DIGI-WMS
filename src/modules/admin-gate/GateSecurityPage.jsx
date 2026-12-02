@@ -529,8 +529,8 @@ export default function GateSecurityPage({
           <div className="flex items-center space-x-2.5">
             <span className="text-xl">📡</span>
             <div>
-              <h2 className="text-sm font-bold tracking-wide uppercase">Sensor Antena Gerbang RFID Otomatis (Langsung Baca EPC Barang)</h2>
-              <p className="text-[11px] text-slate-400">Klik 1x pada EPC barang dari Meja Packing / Meja Kasir di bawah untuk langsung melewati gerbang keluar!</p>
+              <h2 className="text-sm font-bold tracking-wide uppercase">Sensor Antena Gerbang RFID &amp; Verifikasi Pas Jalan</h2>
+              <p className="text-[11px] text-slate-400">Scan EPC barang / Kode Gate Pass di sini, atau klik &quot;Verifikasi&quot; pada tabel di bawah untuk validasi keluar gerbang.</p>
             </div>
           </div>
           <span className="text-xs font-mono bg-emerald-950 text-emerald-400 px-3 py-1 rounded-lg border border-emerald-700">
@@ -539,77 +539,8 @@ export default function GateSecurityPage({
         </div>
 
         <div className="p-6 space-y-6">
-          {/* PANEL 1-KLIK: BARANG DARI MEJA PACKING & MEJA KASIR YANG SIAP LEWAT GERBANG */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Kolom Kiri: Barang SAH dari Meja Packing & Meja Kasir */}
-            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="text-base">🟢</span>
-                  <div>
-                    <h3 className="text-xs font-extrabold text-emerald-950 uppercase tracking-wide">
-                      Barang Siap Keluar (Dari Packing & Kasir POS)
-                    </h3>
-                    <p className="text-[11px] text-emerald-700">
-                      Status: <code className="font-bold">AUTHORIZED_OUT</code> — Klik untuk lewat gerbang (Lampu Hijau)
-                    </p>
-                  </div>
-                </div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-600 text-white">
-                  {readyEpcs.length} Unit
-                </span>
-              </div>
-
-              {readyEpcs.length === 0 ? (
-                <div className="p-4 rounded-xl bg-white/80 border border-emerald-100 text-center text-xs text-slate-500">
-                  Belum ada barang di meja Packing / Kasir yang menunggu keluar gerbang.
-                  <span className="block text-[11px] text-slate-400 mt-0.5">
-                    (Selesaikan Packing atau Checkout Kasir POS terlebih dahulu)
-                  </span>
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {readyEpcs.map((item) => (
-                    <div
-                      key={item.epc}
-                      className="p-3 rounded-xl bg-white border border-emerald-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono font-bold text-xs text-slate-900">{item.epc}</span>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                            {item.source_channel === 'MEJA_KASIR_POS'
-                              ? '🛒 Meja Kasir POS'
-                              : item.source_channel === 'MEJA_PACKING'
-                              ? '📦 Meja Packing'
-                              : '🚚 Pengiriman'}
-                          </span>
-                        </div>
-                        <p className="text-xs font-semibold text-slate-700 mt-0.5 truncate">
-                          {item.sku} — {item.product_name}
-                          {item.reference_doc ? ` (${item.reference_doc})` : ''}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={scanningEpc}
-                        onClick={() => {
-                          setInputCode(item.epc);
-                          handleDirectEpcGateScan(item.epc);
-                        }}
-                        className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-sm transition shrink-0 flex items-center justify-center gap-1.5"
-                      >
-                        <span>🚶‍♂️</span>
-                        <span>Lewati Gerbang (Keluar)</span>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Kolom Kanan: Uji Barang di Rak (Hanya tampil pada Mode Simulasi) */}
-            {simulationMode && (
+          {/* Uji Barang di Rak (Hanya tampil pada Mode Simulasi) */}
+          {simulationMode && (
             <div className="p-4 rounded-2xl bg-rose-50/60 border border-rose-200 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -667,8 +598,7 @@ export default function GateSecurityPage({
                 </div>
               )}
             </div>
-            )}
-          </div>
+          )}
 
           {/* Input Scanner Manual */}
           <div className="flex flex-col sm:flex-row gap-3">
