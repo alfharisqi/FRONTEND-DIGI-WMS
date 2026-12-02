@@ -10,7 +10,7 @@ export default function ReturnPage({ showNotification }) {
   const [locations, setLocations] = useState([]);
   const [selectedInvoice, setSelectedInvoice] = useState('');
   const [invoiceItems, setInvoiceItems] = useState([]);
-  const [selectedEpc, setSelectedEpc] = useState('');
+  const [selectedEpcs, setSelectedEpcs] = useState([]);
   const [reason, setReason] = useState('');
   const [inspectionResult, setInspectionResult] = useState('');
   const [notes, setNotes] = useState('');
@@ -51,7 +51,7 @@ export default function ReturnPage({ showNotification }) {
   const handleSelectInvoice = async (invoiceNo) => {
   setSelectedInvoice(invoiceNo);
   setInvoiceItems([]);
-  setSelectedEpc('');
+  setSelectedEpcs([]);
   setDetailLoading(true);
 
   try {
@@ -73,9 +73,9 @@ export default function ReturnPage({ showNotification }) {
 };
 
 const handleProcessReturn = async () => {
-  if (!selectedInvoice || !selectedEpc || !reason || !inspectionResult) {
+  if (!selectedInvoice || selectedEpcs.length === 0 || !reason || !inspectionResult) {
     showNotification?.(
-      'Lengkapi invoice, EPC, alasan, dan hasil pemeriksaan.',
+      'Lengkapi invoice, minimal 1 EPC, alasan, dan hasil pemeriksaan.',
       'error'
     );
     return;
@@ -91,37 +91,45 @@ const handleProcessReturn = async () => {
 
   setReturnSubmitting(true);
 
+  let successCount = 0;
+  const errors = [];
+
   try {
-    const response = await apiRequest('/pos/return', {
-      method: 'POST',
-      body: JSON.stringify({
-        invoice_no: selectedInvoice,
-        epc: selectedEpc,
-        reason: reason,
-        target_rack: inspectionResult === 'GOOD' ? targetRack : null,
-        inspection_result: inspectionResult,
-        notes: notes || null,
-      }),
-    });
+    for (const epc of selectedEpcs) {
+      try {
+        await apiRequest('/pos/return', {
+          method: 'POST',
+          body: JSON.stringify({
+            invoice_no: selectedInvoice,
+            epc,
+            reason,
+            target_rack: inspectionResult === 'GOOD' ? targetRack : null,
+            inspection_result: inspectionResult,
+            notes: notes || null,
+          }),
+        });
+        successCount += 1;
+      } catch (err) {
+        errors.push(`${epc}: ${err.message || 'Gagal diproses'}`);
+      }
+    }
 
-    showNotification?.(
-      response.message || 'Retur berhasil diproses.',
-      'success'
-    );
-
-    setSelectedEpc('');
-    setReason('');
-    setTargetRack('');
-    setInspectionResult('');
-    setNotes('');
-
-    await handleSelectInvoice(selectedInvoice);
-  } catch (error) {
-    console.error('Gagal memproses retur:', error);
-    showNotification?.(
-      error.message || 'Retur gagal diproses.',
-      'error'
-    );
+    if (successCount > 0) {
+      showNotification?.(
+        errors.length > 0
+          ? `${successCount} barang berhasil diretur, ${errors.length} gagal (${errors[0]}).`
+          : `${successCount} barang berhasil diretur.`,
+        errors.length > 0 ? 'error' : 'success'
+      );
+      setSelectedEpcs([]);
+      setReason('');
+      setTargetRack('');
+      setInspectionResult('');
+      setNotes('');
+      await handleSelectInvoice(selectedInvoice);
+    } else {
+      showNotification?.(errors[0] || 'Retur gagal diproses.', 'error');
+    }
   } finally {
     setReturnSubmitting(false);
   }
@@ -269,7 +277,7 @@ const handleProcessReturn = async () => {
           onClick={() => {
             setSelectedInvoice('');
             setInvoiceItems([]);
-            setSelectedEpc('');
+            setSelectedEpcs([]);
           }}
           className="rounded-lg px-3 py-2 text-gray-500 hover:bg-gray-100"
         >
@@ -286,26 +294,56 @@ const handleProcessReturn = async () => {
     </p>
   ) : (
     <div className="space-y-3">
-      {invoiceItems.map((item, index) => (
+      {(() => {
+        const returnableEpcs = invoiceItems
+          .filter((item) => !item.already_returned && item.epc)
+          .map((item) => item.epc);
+        const allSelected =
+          returnableEpcs.length > 0 &&
+          returnableEpcs.every((epc) => selectedEpcs.includes(epc));
+        return returnableEpcs.length > 0 ? (
+          <div className="flex items-center justify-between text-xs text-gray-600">
+            <span>{selectedEpcs.length} dari {returnableEpcs.length} barang dipilih</span>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedEpcs(allSelected ? [] : returnableEpcs)
+              }
+              className="font-semibold text-blue-600 hover:underline"
+            >
+              {allSelected ? 'Batal Pilih Semua' : 'Pilih Semua'}
+            </button>
+          </div>
+        ) : null;
+      })()}
+      {invoiceItems.map((item, index) => {
+        const isChecked = selectedEpcs.includes(item.epc);
+        return (
         <label
           key={item.tag_id || item.id || item.epc || index}
           className={`block rounded-lg border p-4 ${
             item.already_returned
               ? 'cursor-not-allowed bg-gray-100 opacity-60'
-              : selectedEpc === item.epc
+              : isChecked
                 ? 'border-blue-500 bg-blue-50'
                 : 'cursor-pointer hover:border-blue-300'
           }`}
         >
           <div className="flex items-start gap-3">
             <input
-              type="radio"
-              name="selectedEpc"
+              type="checkbox"
+              name="selectedEpcs"
               value={item.epc}
-              checked={selectedEpc === item.epc}
+              checked={isChecked}
               disabled={item.already_returned}
-              onChange={() => setSelectedEpc(item.epc)}
-              className="mt-1"
+              onChange={() =>
+                setSelectedEpcs((prev) =>
+                  prev.includes(item.epc)
+                    ? prev.filter((e) => e !== item.epc)
+                    : [...prev, item.epc]
+                )
+              }
+              className="mt-1 h-4 w-4 rounded border-gray-300"
             />
 
             <div>
@@ -320,7 +358,8 @@ const handleProcessReturn = async () => {
             </div>
           </div>
         </label>
-      ))}
+        );
+      })}
     </div>
   )}
 
@@ -406,7 +445,7 @@ const handleProcessReturn = async () => {
   <button
     type="button"
     disabled={
-  !selectedEpc ||
+  selectedEpcs.length === 0 ||
   !reason ||
   !inspectionResult ||
   (inspectionResult === 'GOOD' && !targetRack) ||
@@ -415,7 +454,9 @@ const handleProcessReturn = async () => {
     onClick={handleProcessReturn}
     className="rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300"
   >
-    {returnSubmitting ? 'Memproses Retur...' : 'Proses Retur'}
+    {returnSubmitting
+      ? 'Memproses Retur...'
+      : `Proses Retur (${selectedEpcs.length})`}
   </button>
 </div>
 
