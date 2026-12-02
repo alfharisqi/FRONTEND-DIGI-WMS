@@ -329,10 +329,7 @@ function OrderDialog({ order, close, onScan, onReload, needsReload, notify, simu
     if (!bx?.id || unpackingBoxId) return;
     setUnpackingBoxId(bx.id);
     try {
-      await inboundRequest(`/boxes/${bx.id}/unpack`, {
-        method: 'POST',
-        body: JSON.stringify({ mode: 'TO_UNIT' }),
-      });
+      await inboundRequest(`/boxes/${bx.id}/unpack`, 'POST', { mode: 'TO_UNIT' });
       notify?.(`Box ${bx.box_code} berhasil dipecah menjadi ${bx.qty_per_box} Tag RFID satuan di rak ${bx.location_code || ''}!`, 'success');
       await refreshPicking();
     } catch (err) {
