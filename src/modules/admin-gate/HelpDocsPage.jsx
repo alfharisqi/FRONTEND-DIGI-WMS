@@ -421,7 +421,7 @@ export default function HelpDocsPage({ switchTab }) {
                       {
                         menu: 'Pengiriman',
                         title: 'Buat Surat Jalan & Pass',
-                        desc: 'Pilih sumber (Picking / POS / Stok Bebas) untuk menerbitkan Gate Pass.',
+                        desc: 'Pilih 1 atau lebih order Picking & Packing untuk menerbitkan Surat Jalan & Gate Pass.',
                         status: 'GATE PASS ACTIVE',
                       },
                       {
@@ -448,15 +448,15 @@ export default function HelpDocsPage({ switchTab }) {
                       },
                       {
                         menu: 'Kasir POS',
-                        title: 'Pilih Metode & Bayar',
-                        desc: 'Proses pembayaran tunai/QRIS/transfer lalu selesaikan checkout.',
+                        title: 'Pilih Bayar & Jalur Keluar',
+                        desc: 'Pilih CASH/QRIS dan jalur: Ambil Langsung (Gate Pass) atau Kirim via Picking & Packing.',
                         status: 'Transaksi Lunas',
                       },
                       {
                         menu: 'Otomatis Sistem',
-                        title: 'Otorisasi & Gate Pass',
-                        desc: 'Item otomatis berubah ke AUTHORIZED_OUT / SHIPPED dengan Gate Pass aktif.',
-                        status: 'AUTHORIZED_OUT',
+                        title: 'Gate Pass atau Order Picking',
+                        desc: 'Ambil Langsung menerbitkan Gate Pass aktif; Kirim via Picking & Packing membuat order Picking.',
+                        status: 'GATE PASS / PICKING',
                       },
                       {
                         menu: 'Keamanan & Pass',
@@ -663,7 +663,7 @@ export default function HelpDocsPage({ switchTab }) {
                   <li><strong className="text-foreground">Buat Order Picking:</strong> Pilih produk dan jumlah pesanan di halaman <em>Picking & Packing</em>.</li>
                   <li><strong className="text-foreground">Scan EPC / Pecah Box:</strong> Validasi EPC yang diambil dari rak. Jika stok di rak masih berupa Box, klik tombol <em>Pecah Box & Ambil EPC</em> langsung di dalam dialog Picking.</li>
                   <li><strong className="text-foreground">Checklist & Selesai Packing:</strong> Centang 5 item verifikasi packing lalu klik <em>Konfirmasi Selesai Packing</em> — seluruh EPC otomatis berstatus <code>AUTHORIZED_OUT</code>.</li>
-                  <li><strong className="text-foreground">Buat Pengiriman & Gate Pass (1-Langkah):</strong> Di menu <em>Pengiriman</em>, pilih sumber (<code>Picking & Packing</code>, <code>Penjualan POS</code>, atau <code>Stok Bebas</code> termasuk kemasan Box utuh). Sistem menerbitkan <strong>Gate Pass ACTIVE</strong> dan dokumen <strong>Surat Jalan</strong> siap cetak.</li>
+                  <li><strong className="text-foreground">Buat Pengiriman & Gate Pass (Bisa Multi-Order):</strong> Di menu <em>Pengiriman</em>, centang 1 atau lebih order <code>Picking & Packing</code> yang sudah selesai dikemas untuk digabung ke dalam 1 pengiriman. Sistem menerbitkan <strong>Gate Pass ACTIVE</strong> dan dokumen <strong>Surat Jalan</strong> siap cetak.</li>
                 </ol>
               </>
             )}
@@ -683,7 +683,7 @@ export default function HelpDocsPage({ switchTab }) {
                 <ul className="list-disc pl-5 space-y-2 text-muted-foreground">
                   <li><strong className="text-foreground">Scan RFID Live di Meja Kasir:</strong> Kasir POS terhubung real-time ke EMQX WebSocket (topik <code>wms/pos/live-scan</code>) atau input/scan EPC manual.</li>
                   <li><strong className="text-foreground">Mendukung Unit & Box Utuh:</strong> Scan Tag satuan (<code>IN_STOCK</code>) maupun Master EPC Box (<code>IN_RACK</code>) untuk masuk ke keranjang sesuai harga produk.</li>
-                  <li><strong className="text-foreground">Checkout Otomatis Otorisasi Gerbang:</strong> Saat pembayaran selesai, status item berubah menjadi <code>AUTHORIZED_OUT</code> (dan Box menjadi <code>SHIPPED</code>) serta menerbitkan Gate Pass otomatis sehingga pelanggan bisa langsung melewati gerbang keluar.</li>
+                  <li><strong className="text-foreground">2 Jalur Keluar Barang saat Checkout:</strong> Saat pembayaran (<code>CASH</code> / <code>QRIS</code>), kasir dapat memilih <strong>Ambil Langsung</strong> (menerbitkan Gate Pass otomatis untuk langsung keluar gerbang) atau <strong>Kirim via Picking &amp; Packing</strong> (membuat order di menu <em>Picking &amp; Packing</em> untuk dikemas dan dikirim lewat menu <em>Pengiriman</em>). Jalur keluar barang juga tampil di <em>Detail Invoice</em>.</li>
                   <li><strong className="text-foreground">Retur Barang (Pos Retur):</strong> Barang yang dikembalikan pelanggan dapat diproses melalui menu <em>Retur POS</em> untuk mengembalikan statusnya ke <code>IN_STOCK</code> dan mencatat mutasi <code>RETURN_RESTOCK</code> di ledger.</li>
                 </ul>
               </>
@@ -708,7 +708,7 @@ export default function HelpDocsPage({ switchTab }) {
                   </div>
                   <div>
                     <h4 className="font-bold text-foreground mb-1">2. Sensor Gerbang RFID & Gate Pass</h4>
-                    <p>Di menu <em>Keamanan & Pass</em>, petugas dapat memverifikasi Gate Pass atau langsung memindai EPC barang/Box dari Meja Packing & Kasir:</p>
+                    <p>Di menu <em>Keamanan & Pass</em>, petugas dapat memindai EPC / kode Gate Pass pada scanner di atas atau langsung klik tombol <strong>Verifikasi</strong> pada tabel Gate Pass di bawah:</p>
                     <ul className="list-disc pl-5 mt-1 space-y-1">
                       <li><strong className="text-emerald-600 dark:text-emerald-400">Lampu Hijau (AUTHORIZED_OUT / Box SHIPPED):</strong> Barang resmi keluar (<code>EXITED</code>) dan Gate Pass ditandai <code>USED</code> jika seluruh muatan sudah keluar.</li>
                       <li><strong className="text-destructive">Alarm Sirine Breach (IN_STOCK / RESERVED / Box IN_RACK):</strong> Mengaktifkan insiden <code>CRITICAL</code> ke tabel <code>alarms</code> & broadcast MQTT <code>wms/gate/alarm</code>.</li>
