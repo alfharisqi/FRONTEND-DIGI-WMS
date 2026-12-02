@@ -1,5 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BarChart3, Download, RefreshCw } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { API_BASE_URL } from '../../config/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,6 +23,37 @@ import { DataTable } from '@/components/ui/data-table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 const formatIDR = (val) => `Rp ${Number(val || 0).toLocaleString('id-ID')}`;
+const formatShortIDR = (val) => {
+  const n = Number(val || 0);
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}M`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}jt`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}rb`;
+  return String(n);
+};
+
+const CHART_COLORS = [
+  'hsl(var(--chart-1))',
+  'hsl(var(--chart-2))',
+  'hsl(var(--chart-3))',
+  'hsl(var(--chart-4))',
+  'hsl(var(--chart-5))',
+];
+
+const tooltipStyle = {
+  backgroundColor: 'hsl(var(--popover))',
+  borderColor: 'hsl(var(--border))',
+  borderRadius: '0.5rem',
+  fontSize: '12px',
+  color: 'hsl(var(--popover-foreground))',
+};
+
+function EmptyChart({ message = 'Belum ada data untuk ditampilkan pada grafik.' }) {
+  return (
+    <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed text-xs text-muted-foreground">
+      {message}
+    </div>
+  );
+}
 
 export default function ReportsAccountingPage({ showNotification }) {
   const [data, setData] = useState(null);
@@ -76,6 +122,124 @@ export default function ReportsAccountingPage({ showNotification }) {
     [data?.pos_sales]
   );
 
+  // ===== DATA GRAFIK PER TAB =====
+  const journalChartData = useMemo(
+    () =>
+      journalEntries.map((e) => ({
+        name: e.account_code || '-',
+        account: e.account_name || '-',
+        debit: Number(e.debit || 0),
+        credit: Number(e.credit || 0),
+      })),
+    [journalEntries]
+  );
+
+  const topStockChartData = useMemo(
+    () =>
+      [...stockValuation]
+        .sort((a, b) => Number(b.total_value || 0) - Number(a.total_value || 0))
+        .slice(0, 8)
+        .map((s) => ({
+          name: String(s.name || s.sku || '-').slice(0, 18),
+          sku: s.sku,
+          total_value: Number(s.total_value || 0),
+        })),
+    [stockValuation]
+  );
+
+  const stockPlacementPieData = useMemo(() => {
+    const inRack = stockValuation.reduce((sum, s) => sum + Number(s.in_rack_qty || 0), 0);
+    const staging = stockValuation.reduce((sum, s) => sum + Number(s.staging_qty || 0), 0);
+    return [
+      { name: 'Di Rak (IN_STOCK)', value: inRack },
+      { name: 'Staging (ENCODED)', value: staging },
+    ].filter((d) => d.value > 0);
+  }, [stockValuation]);
+
+  const movementChartData = useMemo(() => {
+    const byDate = new Map();
+    movements.forEach((m) => {
+      if (!m.created_at) return;
+      const dayKey = new Date(m.created_at).toISOString().slice(0, 10);
+      if (!byDate.has(dayKey)) {
+        byDate.set(dayKey, {
+          dayKey,
+          date: dayKey.slice(5).split('-').reverse().join('/'),
+          inbound: 0,
+          outbound: 0,
+          return_qty: 0,
+        });
+      }
+      const row = byDate.get(dayKey);
+      const qty = Math.abs(Number(m.qty_delta ?? m.qty_change ?? 0));
+      const type = String(m.movement_type || '').toUpperCase();
+      if (type.includes('RETURN')) row.return_qty += qty;
+      else if (type.includes('POS') || type.includes('OUTBOUND') || Number(m.qty_delta ?? m.qty_change ?? 0) < 0)
+        row.outbound += qty;
+      else row.inbound += qty;
+    });
+    return [...byDate.values()]
+      .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
+      .slice(-14);
+  }, [movements]);
+
+  const opnameChartData = useMemo(() => {
+    const byZone = new Map();
+    opnameSessions.forEach((s) => {
+      const zone = String(s.zone_code || 'ZONA');
+      if (!byZone.has(zone)) {
+        byZone.set(zone, { name: zone, expected: 0, scanned: 0 });
+      }
+      const row = byZone.get(zone);
+      row.expected += Number(s.expected_count || 0);
+      row.scanned += Number(s.scanned_count || 0);
+    });
+    return [...byZone.values()];
+  }, [opnameSessions]);
+
+  const gateChartData = useMemo(() => {
+    const counts = new Map();
+    gateIncidents.forEach((g) => {
+      const key = String(g.status || g.severity || 'UNKNOWN').toUpperCase();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return [...counts.entries()].map(([name, value]) => ({ name, value }));
+  }, [gateIncidents]);
+
+  const salesDailyChartData = useMemo(() => {
+    const byDate = new Map();
+    posSales.forEach((s) => {
+      if (!s.created_at) return;
+      const dayKey = new Date(s.created_at).toISOString().slice(0, 10);
+      if (!byDate.has(dayKey)) {
+        byDate.set(dayKey, {
+          dayKey,
+          date: dayKey.slice(5).split('-').reverse().join('/'),
+          revenue: 0,
+          trx: 0,
+        });
+      }
+      const row = byDate.get(dayKey);
+      row.revenue += Number(s.total_amount || 0);
+      row.trx += 1;
+    });
+    return [...byDate.values()]
+      .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
+      .slice(-14);
+  }, [posSales]);
+
+  const salesPaymentPieData = useMemo(() => {
+    const byMethod = new Map();
+    posSales.forEach((s) => {
+      const method = String(s.payment_method || 'CASH').toUpperCase();
+      byMethod.set(method, (byMethod.get(method) || 0) + Number(s.total_amount || 0));
+    });
+    return [...byMethod.entries()]
+      .map(([name, value]) => ({ name, value }))
+      .filter((d) => d.value > 0);
+  }, [posSales]);
+
+  // ===== KOLOM TABEL =====
   const accountingColumns = useMemo(
     () => [
       { accessorKey: 'account_code', header: 'Kode Akun', cell: ({ row }) => <span className="font-mono font-bold">{row.original.account_code}</span> },
@@ -222,7 +386,36 @@ export default function ReportsAccountingPage({ showNotification }) {
           <TabsTrigger value="sales">Penjualan POS</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="accounting">
+        {/* ===== TAB 1: AKUNTANSI & JURNAL ===== */}
+        <TabsContent value="accounting" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Grafik Perbandingan Debit vs Kredit per Akun</CardTitle>
+              <CardDescription>Visualisasi keseimbangan saldo jurnal umum (IDR).</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {journalChartData.length === 0 ? (
+                <EmptyChart />
+              ) : (
+                <ResponsiveContainer width="100%" height={260}>
+                  <BarChart data={journalChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <XAxis dataKey="name" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
+                    <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} tickFormatter={formatShortIDR} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(value, name) => [formatIDR(value), name]}
+                      labelFormatter={(label, payload) => payload?.[0]?.payload?.account || label}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar dataKey="debit" name="Debit" fill="hsl(var(--chart-2))" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="credit" name="Kredit" fill="hsl(var(--chart-1))" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Ringkasan Jurnal Umum (Siap Impor Akuntansi)</CardTitle>
@@ -242,7 +435,65 @@ export default function ReportsAccountingPage({ showNotification }) {
           </Card>
         </TabsContent>
 
-        <TabsContent value="stock">
+        {/* ===== TAB 2: STOK & VALUASI ===== */}
+        <TabsContent value="stock" className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle className="text-base">Top Valuasi Aset per SKU</CardTitle>
+                <CardDescription>Produk dengan nilai persediaan terbesar di gudang.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {topStockChartData.length === 0 ? (
+                  <EmptyChart />
+                ) : (
+                  <ResponsiveContainer width="100%" height={260}>
+                    <BarChart data={topStockChartData} layout="vertical" margin={{ left: 16, right: 16 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" horizontal={false} />
+                      <XAxis type="number" stroke="#888888" fontSize={11} tickLine={false} axisLine={false} tickFormatter={formatShortIDR} />
+                      <YAxis type="category" dataKey="name" stroke="#888888" fontSize={11} tickLine={false} axisLine={false} width={120} />
+                      <Tooltip contentStyle={tooltipStyle} formatter={(val) => [formatIDR(val), 'Nilai Valuasi']} />
+                      <Bar dataKey="total_value" name="Nilai Valuasi" fill="hsl(var(--chart-1))" radius={[0, 4, 4, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Proporsi Penempatan Stok</CardTitle>
+                <CardDescription>Unit di Rak vs Staging Inbound.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {stockPlacementPieData.length === 0 ? (
+                  <EmptyChart message="Belum ada unit di rak atau staging." />
+                ) : (
+                  <ResponsiveContainer width="100%" height={260}>
+                    <PieChart>
+                      <Pie
+                        data={stockPlacementPieData}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="45%"
+                        innerRadius={52}
+                        outerRadius={82}
+                        paddingAngle={4}
+                      >
+                        {stockPlacementPieData.map((entry, idx) => (
+                          <Cell key={entry.name} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip contentStyle={tooltipStyle} formatter={(v) => [`${v} unit`, 'Jumlah']} />
+                      <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Laporan Valuasi Stok per SKU</CardTitle>
@@ -258,7 +509,33 @@ export default function ReportsAccountingPage({ showNotification }) {
           </Card>
         </TabsContent>
 
-        <TabsContent value="movements">
+        {/* ===== TAB 3: PERGERAKAN LEDGER ===== */}
+        <TabsContent value="movements" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Grafik Arus Mutasi Barang Harian</CardTitle>
+              <CardDescription>Perbandingan unit masuk (Inbound), keluar (POS/Outbound), dan retur.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {movementChartData.length === 0 ? (
+                <EmptyChart />
+              ) : (
+                <ResponsiveContainer width="100%" height={260}>
+                  <BarChart data={movementChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <XAxis dataKey="date" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
+                    <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar dataKey="inbound" name="Masuk (Inbound)" stackId="a" fill="hsl(var(--chart-2))" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="outbound" name="Keluar (POS/Kirim)" stackId="a" fill="hsl(var(--chart-1))" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="return_qty" name="Retur" stackId="a" fill="hsl(var(--chart-4))" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Laporan Pergerakan Stok (100 Mutasi Terbaru)</CardTitle>
@@ -274,7 +551,32 @@ export default function ReportsAccountingPage({ showNotification }) {
           </Card>
         </TabsContent>
 
-        <TabsContent value="opname">
+        {/* ===== TAB 4: SELISIH OPNAME ===== */}
+        <TabsContent value="opname" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Akurasi Stock Opname per Zona</CardTitle>
+              <CardDescription>Perbandingan jumlah ekspektasi sistem vs hasil scan RFID handheld.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {opnameChartData.length === 0 ? (
+                <EmptyChart />
+              ) : (
+                <ResponsiveContainer width="100%" height={250}>
+                  <BarChart data={opnameChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <XAxis dataKey="name" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
+                    <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar dataKey="expected" name="Ekspektasi Sistem" fill="hsl(var(--chart-3))" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="scanned" name="Terpindai RFID" fill="hsl(var(--chart-2))" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Laporan Sesi &amp; Selisih Stock Opname</CardTitle>
@@ -290,7 +592,41 @@ export default function ReportsAccountingPage({ showNotification }) {
           </Card>
         </TabsContent>
 
-        <TabsContent value="gate">
+        {/* ===== TAB 5: INSIDEN GATE ===== */}
+        <TabsContent value="gate" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Distribusi Status Insiden Gerbang RFID</CardTitle>
+              <CardDescription>Ringkasan kejadian alarm/keamanan berdasarkan status penanganan.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {gateChartData.length === 0 ? (
+                <EmptyChart message="Tidak ada insiden gerbang yang tercatat." />
+              ) : (
+                <ResponsiveContainer width="100%" height={240}>
+                  <PieChart>
+                    <Pie
+                      data={gateChartData}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="45%"
+                      innerRadius={50}
+                      outerRadius={80}
+                      paddingAngle={4}
+                    >
+                      {gateChartData.map((entry, idx) => (
+                        <Cell key={entry.name} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={tooltipStyle} />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Laporan Insiden &amp; Alarm Gerbang RFID</CardTitle>
@@ -306,7 +642,73 @@ export default function ReportsAccountingPage({ showNotification }) {
           </Card>
         </TabsContent>
 
-        <TabsContent value="sales">
+        {/* ===== TAB 6: PENJUALAN POS ===== */}
+        <TabsContent value="sales" className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle className="text-base">Tren Omzet Penjualan POS Harian</CardTitle>
+                <CardDescription>Total pendapatan kasir per hari (IDR).</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {salesDailyChartData.length === 0 ? (
+                  <EmptyChart />
+                ) : (
+                  <ResponsiveContainer width="100%" height={260}>
+                    <AreaChart data={salesDailyChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                      <XAxis dataKey="date" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
+                      <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} tickFormatter={formatShortIDR} />
+                      <Tooltip contentStyle={tooltipStyle} formatter={(val) => [formatIDR(val), 'Omzet']} />
+                      <Area
+                        type="monotone"
+                        dataKey="revenue"
+                        name="Omzet"
+                        stroke="hsl(var(--chart-2))"
+                        fill="hsl(var(--chart-2))"
+                        fillOpacity={0.2}
+                        strokeWidth={2}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Komposisi Metode Bayar</CardTitle>
+                <CardDescription>Proporsi nilai transaksi CASH vs QRIS.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {salesPaymentPieData.length === 0 ? (
+                  <EmptyChart />
+                ) : (
+                  <ResponsiveContainer width="100%" height={260}>
+                    <PieChart>
+                      <Pie
+                        data={salesPaymentPieData}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="45%"
+                        innerRadius={52}
+                        outerRadius={82}
+                        paddingAngle={4}
+                      >
+                        {salesPaymentPieData.map((entry, idx) => (
+                          <Cell key={entry.name} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip contentStyle={tooltipStyle} formatter={(val) => [formatIDR(val), 'Total']} />
+                      <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Laporan Penjualan Kasir POS</CardTitle>

@@ -571,6 +571,9 @@ export default function HelpDocsPage({ switchTab }) {
                     </tbody>
                   </table>
                 </div>
+                <Callout title="Log Aktivitas Pengguna (Audit Trail)">
+                  Di menu <em>Manajemen User</em>, setiap akun menyimpan <strong>Log Aktivitas Lengkap</strong> (bukan hanya log login), mencakup riwayat pembuatan/verifikasi GRN, encoding tag, Master Box, Putaway, Picking, Pengiriman, transaksi POS, Retur, aksi Gate Security, Stock Opname, Aset, hingga perubahan akun.
+                </Callout>
               </>
             )}
 
@@ -682,9 +685,9 @@ export default function HelpDocsPage({ switchTab }) {
                 </div>
                 <ul className="list-disc pl-5 space-y-2 text-muted-foreground">
                   <li><strong className="text-foreground">Scan RFID Live di Meja Kasir:</strong> Kasir POS terhubung real-time ke EMQX WebSocket (topik <code>wms/pos/live-scan</code>) atau input/scan EPC manual.</li>
-                  <li><strong className="text-foreground">Mendukung Unit & Box Utuh:</strong> Scan Tag satuan (<code>IN_STOCK</code>) maupun Master EPC Box (<code>IN_RACK</code>) untuk masuk ke keranjang sesuai harga produk.</li>
-                  <li><strong className="text-foreground">2 Jalur Keluar Barang saat Checkout:</strong> Saat pembayaran (<code>CASH</code> / <code>QRIS</code>), kasir dapat memilih <strong>Ambil Langsung</strong> (menerbitkan Gate Pass otomatis untuk langsung keluar gerbang) atau <strong>Kirim via Picking &amp; Packing</strong> (membuat order di menu <em>Picking &amp; Packing</em> untuk dikemas dan dikirim lewat menu <em>Pengiriman</em>). Jalur keluar barang juga tampil di <em>Detail Invoice</em>.</li>
-                  <li><strong className="text-foreground">Retur Barang (Pos Retur):</strong> Barang yang dikembalikan pelanggan dapat diproses melalui menu <em>Retur POS</em> untuk mengembalikan statusnya ke <code>IN_STOCK</code> dan mencatat mutasi <code>RETURN_RESTOCK</code> di ledger.</li>
+                  <li><strong className="text-foreground">Mendukung Unit &amp; Box Utuh:</strong> Scan Tag satuan (<code>IN_STOCK</code>) maupun Master/Inner Box (<code>IN_RACK</code>) untuk masuk ke keranjang sesuai total unit isi box, lengkap dengan rincian produk pada <em>Detail Invoice</em>.</li>
+                  <li><strong className="text-foreground">2 Jalur Keluar Barang saat Checkout:</strong> Saat pembayaran (<code>CASH</code> / <code>QRIS</code>), kasir dapat memilih <strong>Ambil Langsung</strong> (menerbitkan Gate Pass otomatis yang juga tampil di <em>Histori Gate Pass</em> menu Keamanan &amp; Pass) atau <strong>Kirim via Picking &amp; Packing</strong> (membuat order di menu <em>Picking &amp; Packing</em> untuk dikemas dan dikirim lewat menu <em>Pengiriman</em>).</li>
+                  <li><strong className="text-foreground">Retur Barang (Pos Retur):</strong> Barang yang dikembalikan pelanggan dapat dipilih sebagian atau sekaligus menggunakan <strong>checkbox multi-item EPC</strong> di menu <em>Retur POS</em> untuk mengembalikan statusnya ke <code>IN_STOCK</code> / <code>IN_RACK</code> dan mencatat mutasi <code>RETURN_RESTOCK</code> di ledger.</li>
                 </ul>
               </>
             )}
@@ -710,8 +713,9 @@ export default function HelpDocsPage({ switchTab }) {
                     <h4 className="font-bold text-foreground mb-1">2. Sensor Gerbang RFID & Gate Pass</h4>
                     <p>Di menu <em>Keamanan & Pass</em>, petugas dapat memindai EPC / kode Gate Pass pada scanner di atas atau langsung klik tombol <strong>Verifikasi</strong> pada tabel Gate Pass di bawah:</p>
                     <ul className="list-disc pl-5 mt-1 space-y-1">
-                      <li><strong className="text-emerald-600 dark:text-emerald-400">Lampu Hijau (AUTHORIZED_OUT / Box SHIPPED):</strong> Barang resmi keluar (<code>EXITED</code>) dan Gate Pass ditandai <code>USED</code> jika seluruh muatan sudah keluar.</li>
-                      <li><strong className="text-destructive">Alarm Sirine Breach (IN_STOCK / RESERVED / Box IN_RACK):</strong> Mengaktifkan insiden <code>CRITICAL</code> ke tabel <code>alarms</code> & broadcast MQTT <code>wms/gate/alarm</code>.</li>
+                      <li><strong className="text-emerald-600 dark:text-emerald-400">Lampu Hijau (AUTHORIZED_OUT / Box SHIPPED):</strong> Barang resmi keluar (<code>EXITED</code>) dan Gate Pass (baik dari <em>Pengiriman</em> maupun <em>Penjualan POS</em>) ditandai <code>USED</code> serta tercatat di <strong>Histori Gate Pass</strong>.</li>
+                      <li><strong className="text-destructive">Alarm Sirine Breach (IN_STOCK / RESERVED / Box IN_RACK):</strong> Mengaktifkan insiden <code>CRITICAL</code> ke tabel <code>alarms</code> &amp; broadcast MQTT <code>wms/gate/alarm</code>.</li>
+                      <li><strong className="text-foreground">Status Box <code>UNPACKED</code> vs <code>SHIPPED</code>:</strong> <code>UNPACKED</code> menandakan Master Box sudah dipecah (<em>break-pack</em>) menjadi Inner Box/tag satuan, sedangkan <code>SHIPPED</code> menandakan Box telah keluar/terjual utuh melewati gerbang.</li>
                     </ul>
                   </div>
                 </div>
@@ -763,7 +767,15 @@ export default function HelpDocsPage({ switchTab }) {
                   </div>
                   <div>
                     <h4 className="font-bold text-foreground mb-1">2. Laporan Lengkap &amp; Jurnal Akuntansi</h4>
-                    <p>Halaman <em>Laporan &amp; Akuntansi</em> menyajikan 6 tab laporan real dari Supabase (<strong>Akuntansi &amp; Jurnal</strong>, <strong>Stok &amp; Valuasi</strong>, <strong>Pergerakan Ledger</strong>, <strong>Selisih Opname</strong>, <strong>Insiden Gate</strong>, dan <strong>Penjualan POS</strong>) serta tombol <strong>Ekspor Jurnal CSV</strong> siap impor ke pembukuan.</p>
+                    <p>Halaman <em>Laporan &amp; Akuntansi</em> menyajikan 6 tab laporan real dari Supabase yang dilengkapi <strong>grafik analitik interaktif</strong> (mendukung Light/Dark mode) serta tombol <strong>Ekspor Jurnal CSV</strong> siap impor ke pembukuan:</p>
+                    <ul className="list-disc pl-5 mt-1.5 space-y-1 text-xs">
+                      <li><strong>Akuntansi &amp; Jurnal:</strong> Grafik batang <em>Debit vs Kredit</em> per akun beserta rincian jurnal otomatis.</li>
+                      <li><strong>Stok &amp; Valuasi:</strong> Grafik batang <em>Top Valuasi Aset per SKU</em> dan grafik donat <em>Di Rak vs Staging</em>.</li>
+                      <li><strong>Pergerakan Ledger:</strong> Grafik batang bertumpuk <em>Masuk, Keluar, &amp; Retur</em> harian (14 hari terakhir).</li>
+                      <li><strong>Selisih Opname:</strong> Grafik perbandingan <em>Ekspektasi Sistem vs Terpindai RFID</em> per zona.</li>
+                      <li><strong>Insiden Gate:</strong> Grafik donat distribusi insiden keamanan gerbang berdasarkan status/tingkat keparahan.</li>
+                      <li><strong>Penjualan POS:</strong> Grafik area tren pendapatan harian (14 hari terakhir) dan donat metode pembayaran (<code>CASH</code> vs <code>QRIS</code>).</li>
+                    </ul>
                   </div>
                   <Callout tone="warn" title="Notifikasi Stok Menipis di Top Bar">
                     Ikon lonceng di Top Bar otomatis menampilkan jumlah SKU dengan stok di bawah batas minimum (<code>min_stock_threshold</code>) beserta pintasan <strong>Buat GRN →</strong>.
