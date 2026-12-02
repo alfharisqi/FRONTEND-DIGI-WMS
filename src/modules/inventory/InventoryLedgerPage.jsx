@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 const emptyShipment = {
-  sourceKey: '', resi: '', courier: 'JNE Express', dest: '', epcs: '', total_amount: '0',
+  sourceKeys: [], resi: '', courier: 'JNE Express', dest: '', epcs: '', total_amount: '0',
 };
 
 export default function InventoryLedgerPage({
@@ -58,12 +58,19 @@ export default function InventoryLedgerPage({
     .map((order) => ({
       key: `${order.source_type}:${order.id}`,
       label: `Picking & Packing · ${order.order_number}`,
+      orderNumber: order.order_number,
       source: { type: order.source_type, order_id: order.id },
       epcs: order.items.map((item) => item.epc).filter(Boolean),
       resi: `RESI-${order.order_number}`,
       destination: '',
     }));
-  const shippingSource = shippingSources.find(option => option.key === shipForm.sourceKey);
+  const selectedShippingSources = shippingSources.filter((option) =>
+    shipForm.sourceKeys.includes(option.key)
+  );
+  const combinedShippingEpcs = Array.from(
+    new Set(selectedShippingSources.flatMap((option) => option.epcs))
+  );
+  const shippingSource = selectedShippingSources[0] ?? null;
 
   const fetchInventoryData = async () => {
     try {
@@ -788,8 +795,8 @@ export default function InventoryLedgerPage({
 
   const handleAddShipping = async (e) => {
     e.preventDefault();
-    if (!shippingSource) {
-      showNotification?.('Pilih sumber Pengiriman terlebih dahulu.', 'error');
+    if (selectedShippingSources.length === 0) {
+      showNotification?.('Pilih minimal satu sumber Picking & Packing terlebih dahulu.', 'error');
       return;
     }
 
@@ -804,7 +811,7 @@ export default function InventoryLedgerPage({
       return;
     }
 
-    if (shippingSource.epcs && epcs.some(epc => !shippingSource.epcs.includes(epc))) {
+    if (epcs.some(epc => !combinedShippingEpcs.includes(epc))) {
       showNotification?.('Daftar EPC harus berasal dari sumber Pengiriman yang dipilih.', 'error');
       return;
     }
@@ -816,6 +823,7 @@ export default function InventoryLedgerPage({
 
     setIsSavingShipping(true);
     try {
+      const orderIds = selectedShippingSources.map((s) => s.source.order_id);
       const res = await fetch(`${API_BASE_URL}/outbound/shipments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -825,14 +833,14 @@ export default function InventoryLedgerPage({
           courier: shipForm.courier,
           epcs,
           total_amount: totalAmount,
-          source: shippingSource.source,
+          source: { type: 'PICKING_ORANG1', order_ids: orderIds },
         }),
       });
 
       const json = await res.json();
       if (!res.ok) {
         if (res.status === 409 && String(json.code || '').startsWith('SHIPMENT_SOURCE_')) {
-          setShipForm(previous => ({ ...previous, sourceKey: '', epcs: '' }));
+          setShipForm(previous => ({ ...previous, sourceKeys: [], epcs: '' }));
           await fetchInventoryData();
         }
         throw new Error(json.message || 'Gagal menyimpan pengiriman.');
@@ -1979,31 +1987,74 @@ export default function InventoryLedgerPage({
                 </button>
               </div>
               <form onSubmit={handleAddShipping} className="space-y-4">
-                <label className="block p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                    <span className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                      Sumber Pengiriman
+                <div className="block p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-semibold text-slate-600 uppercase">
+                      Sumber Picking &amp; Packing (Bisa Pilih Lebih dari 1)
                     </span>
-                    <select
-                      required
-                      value={shippingSource?.key || ''}
-                      disabled={isSavingShipping}
-                      onChange={(e) => {
-                        const next = shippingSources.find(option => option.key === e.target.value);
-                        setShipForm((prev) => ({
-                          ...prev,
-                          sourceKey: next?.key ?? '',
-                          resi: next?.resi ?? '',
-                          dest: next?.destination ?? '',
-                          epcs: next?.epcs?.join('\n') ?? '',
-                          total_amount: '0',
-                        }));
-                      }}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs"
-                    >
-                      <option value="">Pilih sumber</option>
-                      {shippingSources.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
-                    </select>
-                </label>
+                    <span className="text-[11px] font-semibold text-blue-700">
+                      {selectedShippingSources.length} dipilih · {combinedShippingEpcs.length} unit
+                    </span>
+                  </div>
+                  {shippingSources.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-2">
+                      Belum ada order Picking &amp; Packing yang selesai dikemas.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                      {shippingSources.map((option) => {
+                        const checked = shipForm.sourceKeys.includes(option.key);
+                        return (
+                          <label
+                            key={option.key}
+                            className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition ${
+                              checked
+                                ? 'bg-blue-50 border-blue-300 text-blue-950 font-semibold'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={isSavingShipping}
+                                onChange={() => {
+                                  const nextKeys = checked
+                                    ? shipForm.sourceKeys.filter((k) => k !== option.key)
+                                    : [...shipForm.sourceKeys, option.key];
+                                  const nextSelected = shippingSources.filter((s) =>
+                                    nextKeys.includes(s.key)
+                                  );
+                                  const nextEpcs = Array.from(
+                                    new Set(nextSelected.flatMap((s) => s.epcs))
+                                  );
+                                  const nextResi =
+                                    nextSelected.length === 0
+                                      ? ''
+                                      : nextSelected.length === 1
+                                      ? nextSelected[0].resi
+                                      : `RESI-GAB-${Date.now().toString().slice(-6)}`;
+                                  setShipForm((prev) => ({
+                                    ...prev,
+                                    sourceKeys: nextKeys,
+                                    resi: nextResi,
+                                    epcs: nextEpcs.join('\n'),
+                                    total_amount: '0',
+                                  }));
+                                }}
+                                className="h-4 w-4 rounded border-slate-300"
+                              />
+                              <span className="truncate">{option.label}</span>
+                            </span>
+                            <span className="shrink-0 font-mono text-[11px] text-slate-500">
+                              {option.epcs.length} unit
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
