@@ -257,8 +257,8 @@ const handleProcessReturn = async () => {
 
 {selectedInvoice && (
   <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div className="w-full max-w-2xl rounded-xl bg-white p-6 shadow-xl">
-      <div className="flex items-center justify-between">
+    <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl">
+      <div className="flex shrink-0 items-center justify-between border-b px-6 py-4">
         <div>
           <h2 className="text-xl font-bold">Detail Invoice</h2>
           <p className="text-sm text-gray-500">{selectedInvoice}</p>
@@ -277,7 +277,7 @@ const handleProcessReturn = async () => {
         </button>
       </div>
 
-      <div className="mt-5">
+      <div className="flex-1 overflow-y-auto p-6">
   {detailLoading ? (
     <p>Memuat detail barang dan EPC...</p>
   ) : invoiceItems.length === 0 ? (
