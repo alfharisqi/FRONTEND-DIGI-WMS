@@ -58,6 +58,7 @@ export default function PosPage({ showNotification, simulationMode = true }) {
   const [scanLoading, setScanLoading] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [fulfillmentMode, setFulfillmentMode] = useState('DIRECT_GATE_PASS');
   const [cashReceived, setCashReceived] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutGatePass, setCheckoutGatePass] = useState(null);
@@ -575,6 +576,7 @@ const handleCheckout = async () => {
       body: JSON.stringify({
         customer_name: customerName.trim(),
         payment: paymentMethod,
+        fulfillment_mode: fulfillmentMode,
         items: cart.map(item => ({
           epcs: item.epcs || [],
           box_epcs: item.box_epcs || [],
@@ -586,7 +588,9 @@ const handleCheckout = async () => {
     setCheckoutGatePass(response.data.gate_pass || null);
 
     showNotification?.(
-      `Checkout berhasil. Invoice: ${response.data.invoice_no}`,
+      response.data.fulfillment_mode === 'PICKING_PACKING'
+        ? `Checkout berhasil. Order diteruskan ke Picking & Packing (${response.data.invoice_no}).`
+        : `Checkout berhasil. Invoice: ${response.data.invoice_no}`,
       'success'
     );
 
@@ -596,6 +600,7 @@ const handleCheckout = async () => {
     setCart([]);
     setCustomerName('');
     setPaymentMethod('CASH');
+    setFulfillmentMode('DIRECT_GATE_PASS');
     setCashReceived('');
     setCartModalOpen(false);
 
@@ -1229,6 +1234,25 @@ const handleCheckout = async () => {
                   </div>
                 </div>
 
+                <div className="mt-3">
+                  <label className="mb-2 block text-xs font-semibold text-muted-foreground">
+                    Pengambilan / Pengiriman Barang
+                  </label>
+                  <select
+                    value={fulfillmentMode}
+                    onChange={event => setFulfillmentMode(event.target.value)}
+                    className="w-full rounded-lg border border-border px-3 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                  >
+                    <option value="DIRECT_GATE_PASS">Ambil Langsung (Terbit Gate Pass Otomatis)</option>
+                    <option value="PICKING_PACKING">Kirim via Picking &amp; Packing</option>
+                  </select>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {fulfillmentMode === 'PICKING_PACKING'
+                      ? 'Order akan diteruskan ke menu Picking & Packing untuk dikemas lalu dikirim melalui menu Pengiriman.'
+                      : 'Pelanggan membawa barang langsung keluar gerbang dengan Gate Pass otomatis.'}
+                  </p>
+                </div>
+
                 {paymentMethod === 'CASH' && (
                   <div className="mt-3">
                     <label className="mb-2 block text-xs font-semibold text-muted-foreground">
@@ -1311,7 +1335,9 @@ const handleCheckout = async () => {
                 </button>
               </div>
               <p className="text-center text-[10px] text-slate-400">
-                Pembayaran CASH / QRIS dan penerbitan Gate Pass.
+                {fulfillmentMode === 'PICKING_PACKING'
+                  ? 'Pembayaran CASH / QRIS dan pembuatan order Picking & Packing.'
+                  : 'Pembayaran CASH / QRIS dan penerbitan Gate Pass.'}
               </p>
             </div>
           </section>

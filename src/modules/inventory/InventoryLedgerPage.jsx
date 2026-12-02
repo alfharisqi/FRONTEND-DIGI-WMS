@@ -39,7 +39,6 @@ export default function InventoryLedgerPage({
   const [allTags, setAllTags] = useState([]);
   const [allBoxes, setAllBoxes] = useState([]);
   const [pickingOrders, setPickingOrders] = useState([]);
-  const [posOrders, setPosOrders] = useState([]);
   const [selectedPutawayEpcs, setSelectedPutawayEpcs] = useState([]);
   const [putawaySkuFilter, setPutawaySkuFilter] = useState('');
   const [isBulkPutaway, setIsBulkPutaway] = useState(false);
@@ -49,37 +48,32 @@ export default function InventoryLedgerPage({
   const [isSavingShipping, setIsSavingShipping] = useState(false);
   const [showShippingModal, setShowShippingModal] = useState(false);
   const [shipForm, setShipForm] = useState(emptyShipment);
-  const shippingSources = [
-    { key: 'STOK_BEBAS', label: 'Stok Bebas', source: { type: 'STOK_BEBAS' } },
-    ...pickingOrders.filter(order => order.status !== 'DIBATALKAN'
-      && ['PICKING_ORANG1', 'OUTBOUND_PICKING'].includes(order.source_type) && order.items?.length).map(order => ({
+  const shippingSources = pickingOrders
+    .filter(
+      (order) =>
+        order.status !== 'DIBATALKAN' &&
+        order.source_type === 'PICKING_ORANG1' &&
+        order.items?.length
+    )
+    .map((order) => ({
       key: `${order.source_type}:${order.id}`,
-      label: `${order.source_type === 'PICKING_ORANG1' ? 'Picking & Packing' : 'Picking Outbound'} · ${order.order_number}`,
+      label: `Picking & Packing · ${order.order_number}`,
       source: { type: order.source_type, order_id: order.id },
-      epcs: order.items.map(item => item.epc).filter(Boolean),
+      epcs: order.items.map((item) => item.epc).filter(Boolean),
       resi: `RESI-${order.order_number}`,
-      destination: order.source_type === 'OUTBOUND_PICKING' ? order.destination : '',
-    })),
-    ...posOrders.filter(sale => sale.epcs?.length).map(sale => ({
-      key: `POS:${sale.id}`, label: `Penjualan POS · ${sale.invoice_or_resi}`,
-      source: { type: 'POS', sale_id: sale.id }, epcs: sale.epcs,
-    })),
-  ];
+      destination: '',
+    }));
   const shippingSource = shippingSources.find(option => option.key === shipForm.sourceKey);
 
   const fetchInventoryData = async () => {
     try {
-      const token = localStorage.getItem(tokenStorageKey);
-      const [locRes, ledRes, shipRes, tagsRes, boxesRes, pickRes, posRes] = await Promise.all([
+      const [locRes, ledRes, shipRes, tagsRes, boxesRes, pickRes] = await Promise.all([
         fetch(`${API_BASE_URL}/locations`),
         fetch(`${API_BASE_URL}/inventory/ledger`),
         fetch(`${API_BASE_URL}/outbound/shipments`),
         fetch(`${API_BASE_URL}/tags`).catch(() => null),
         fetch(`${API_BASE_URL}/boxes`).catch(() => null),
         fetch(`${API_BASE_URL}/outbound/picking-orders?for_handoff=1`).catch(() => null),
-        activeMenu === 'pengiriman' && token
-          ? fetch(`${API_BASE_URL}/outbound/pos-orders`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null)
-          : null,
       ]);
 
       if (!locRes.ok) {
@@ -108,8 +102,6 @@ export default function InventoryLedgerPage({
 
       const pickJson = pickRes?.ok ? await pickRes.json().catch(() => ({})) : {};
       setPickingOrders(Array.isArray(pickJson.data) ? pickJson.data : []);
-      const posJson = posRes?.ok ? await posRes.json().catch(() => ({})) : {};
-      setPosOrders(Array.isArray(posJson.data) ? posJson.data : []);
 
       if (shipRes.ok) {
         const shipJson = await shipRes.json();
