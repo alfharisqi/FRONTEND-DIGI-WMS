@@ -350,6 +350,14 @@ if (gatePassCode) {
           <div class="label">Jumlah Barang</div>
           <div class="value">${escapeHtml(invoice.total_items)} unit</div>
         </div>
+        <div>
+          <div class="label">Jalur Keluar Barang</div>
+          <div class="value">${
+            invoice.fulfillment_mode === 'PICKING_PACKING'
+              ? `Lewat Picking & Packing${invoice.picking_status ? ` (${escapeHtml(invoice.picking_status)})` : ''}`
+              : `Langsung Gate Pass${invoice.gate_pass_code ? ` (${escapeHtml(invoice.gate_pass_code)})` : ''}`
+          }</div>
+        </div>
       </section>
 
       <h2>Rincian Barang</h2>
@@ -1574,11 +1582,39 @@ const handleCheckout = async () => {
           </div>
         ) : invoiceDetail ? (
           <>
-            <div className="mb-5">
-              <p className="text-xs text-muted-foreground">Nama pelanggan</p>
-              <p className="font-semibold text-foreground">
-                {invoiceDetail.invoice?.customer_or_destination || 'Pelanggan Umum'}
-              </p>
+            <div className="mb-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <p className="text-xs text-muted-foreground">Nama pelanggan</p>
+                <p className="font-semibold text-foreground">
+                  {invoiceDetail.invoice?.customer_or_destination || 'Pelanggan Umum'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Jalur Keluar Barang</p>
+                {invoiceDetail.invoice?.fulfillment_mode === 'PICKING_PACKING' ? (
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-800">
+                      Lewat Picking &amp; Packing
+                    </span>
+                    {invoiceDetail.invoice?.picking_status && (
+                      <span className="text-xs font-mono text-muted-foreground">
+                        ({invoiceDetail.invoice.picking_status})
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                      Langsung Gate Pass
+                    </span>
+                    {invoiceDetail.invoice?.gate_pass_code && (
+                      <span className="text-xs font-mono text-muted-foreground">
+                        ({invoiceDetail.invoice.gate_pass_code})
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             <h3 className="font-bold text-foreground mb-3">
