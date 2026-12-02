@@ -286,9 +286,9 @@ const handleProcessReturn = async () => {
     </p>
   ) : (
     <div className="space-y-3">
-      {invoiceItems.map((item) => (
+      {invoiceItems.map((item, index) => (
         <label
-          key={item.tag_id}
+          key={item.tag_id || item.id || item.epc || index}
           className={`block rounded-lg border p-4 ${
             item.already_returned
               ? 'cursor-not-allowed bg-gray-100 opacity-60'
