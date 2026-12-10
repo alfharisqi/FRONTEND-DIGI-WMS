@@ -6,7 +6,19 @@ const EMQX_WS_URL = import.meta.env.VITE_MQTT_WS_URL || 'ws://localhost:8083/mqt
  * Inisialisasi koneksi langsung dari Browser React.js ke EMQX Broker via WebSocket (Port 8083)
  * Fokus menggunakan MQTT Broker EMQX (Tanpa Socket.io)
  */
-export function createEmqxWebSocketClient(onMessageCallback, onStatusChange) {
+export function createEmqxWebSocketClient(onMessageCallback, onStatusChange, options = {}) {
+  const enableLiveWs =
+    import.meta.env.VITE_ENABLE_MQTT === 'true' || Boolean(options.forceEnable);
+  if (!enableLiveWs) {
+    if (onStatusChange) onStatusChange(false);
+    return {
+      get connected() {
+        return false;
+      },
+      end() {},
+    };
+  }
+
   const clientId = 'digiwms_web_' + Math.random().toString(16).substring(2, 8);
   let realClient = null;
   let isDisposed = false;

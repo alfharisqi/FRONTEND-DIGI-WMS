@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Check,
   Download,
   ScanLine,
   Package,
@@ -15,6 +16,14 @@ import {
   Clock,
   BarChart3,
   Printer,
+  X,
+  Eye,
+  Database,
+  Upload,
+  RotateCcw,
+  AlertTriangle,
+  Shield,
+  Loader2,
 } from 'lucide-react';
 import {
   Bar,
@@ -25,6 +34,14 @@ import {
   YAxis,
 } from 'recharts';
 import { API_BASE_URL } from '../../config/api';
+import {
+  PERMISSION_ITEMS,
+  PERMISSION_LEVEL_OPTIONS,
+  getDefaultRolePermissions,
+  getEffectivePermissions,
+  hasCustomPermissions,
+  normalizeLevel,
+} from '../../config/permissions';
 
 const ACTION_LABELS = {
   USER_LOGIN: 'Masuk Sistem',
@@ -63,6 +80,10 @@ const ACTION_LABELS = {
   GATE_SCAN_OUT: 'Keluar Gerbang',
   CANCEL_GATE_PASS: 'Batal Gate Pass',
   SIMULATE_GATE_ALARM: 'Simulasi Alarm',
+  TOGGLE_USER_STATUS: 'Ubah Status Akun',
+  SYSTEM_BACKUP: 'Backup Database',
+  SYSTEM_RESTORE: 'Restore Database',
+  SYSTEM_RESET: 'Reset Data Sistem',
 };
 
 const getFriendlyActionLabel = (log) => {
@@ -85,6 +106,142 @@ const getFriendlyLogDetails = (log) => {
   }
   return raw;
 };
+
+const renderPermissionCell = (level, label) => {
+  const norm = normalizeLevel(level, 'none');
+  const titleText =
+    norm === 'full'
+      ? `${label}: Akses Penuh`
+      : norm === 'view'
+      ? `${label}: Hanya Lihat (View)`
+      : `${label}: Tutup (Tidak Bisa Akses)`;
+  return (
+    <div className="flex justify-center" title={titleText}>
+      {norm === 'full' ? (
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+          <Check className="h-3.5 w-3.5" />
+        </span>
+      ) : norm === 'view' ? (
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400">
+          <Eye className="h-3.5 w-3.5" />
+        </span>
+      ) : (
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-muted text-muted-foreground/60">
+          <X className="h-3 w-3" />
+        </span>
+      )}
+    </div>
+  );
+};
+
+function ModulePermissionEditor({ formState, setFormState, isAdmin }) {
+  const effectiveMap = {
+    ...getDefaultRolePermissions(formState.role),
+    ...(formState.custom_permissions && typeof formState.custom_permissions === 'object'
+      ? formState.custom_permissions
+      : {}),
+  };
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Shield className="h-3.5 w-3.5 text-slate-600" />
+          <span className="text-xs font-semibold text-slate-700 uppercase">
+            Hak Akses Modul (Per User)
+          </span>
+          {formState.custom_permissions && (
+            <Badge
+              variant="outline"
+              className="text-[10px] border-amber-500/40 bg-amber-500/10 text-amber-700"
+            >
+              Mode Custom
+            </Badge>
+          )}
+        </div>
+        {isAdmin && formState.custom_permissions && (
+          <button
+            type="button"
+            onClick={() => setFormState({ ...formState, custom_permissions: null })}
+            className="text-[11px] font-medium text-blue-600 hover:underline"
+          >
+            Reset ke Default Role
+          </button>
+        )}
+      </div>
+
+      {!isAdmin ? (
+        <p className="text-[11px] text-slate-500">
+          Hanya role <b>ADMIN</b> yang dapat meng-custom hak akses per modul di luar template role.
+        </p>
+      ) : String(formState.role || '').toUpperCase() === 'ADMIN' ? (
+        <p className="text-[11px] text-emerald-700">
+          Role ADMIN selalu memiliki akses penuh ke seluruh modul sistem.
+        </p>
+      ) : (
+        <>
+          <p className="text-[10px] text-slate-500">
+            <b>Tutup</b> = halaman disembunyikan &amp; diblokir · <b>View</b> = hanya lihat · <b>Penuh</b> = baca &amp; ubah
+          </p>
+          <div className="space-y-2">
+            {PERMISSION_ITEMS.map((item) => {
+              const currentLevel = normalizeLevel(effectiveMap[item.key], 'none');
+              return (
+                <div
+                  key={item.key}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-2 border border-slate-200/80"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-800">{item.label}</p>
+                    <p className="text-[11px] text-slate-500 leading-snug">{item.desc}</p>
+                  </div>
+                  <div className="inline-flex shrink-0 rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold">
+                    {PERMISSION_LEVEL_OPTIONS.map((opt) => {
+                      const active = currentLevel === opt.value;
+                      const activeClass =
+                        opt.value === 'full'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : opt.value === 'view'
+                          ? 'bg-sky-600 text-white shadow-sm'
+                          : 'bg-slate-700 text-white shadow-sm';
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            const nextPerms = {
+                              ...getDefaultRolePermissions(formState.role),
+                              ...(formState.custom_permissions &&
+                              typeof formState.custom_permissions === 'object'
+                                ? formState.custom_permissions
+                                : {}),
+                              [item.key]: opt.value,
+                            };
+                            setFormState({
+                              ...formState,
+                              custom_permissions: nextPerms,
+                            });
+                          }}
+                          className={`px-2 py-1 rounded transition-colors ${
+                            active
+                              ? activeClass
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -266,6 +423,7 @@ export default function DashboardOverviewPage({
     password: '123456',
     full_name: '',
     role: 'WAREHOUSE_STAFF',
+    custom_permissions: null,
   });
   const [savingUser, setSavingUser] = useState(false);
 
@@ -275,11 +433,25 @@ export default function DashboardOverviewPage({
     full_name: '',
     role: 'WAREHOUSE_STAFF',
     password: '',
+    custom_permissions: null,
   });
 
   // State Pengaturan Gudang & RFID
   const [settings, setSettings] = useState(null);
   const [savingSettings, setSavingSettings] = useState(false);
+
+  // State Backup, Restore & Reset Database (Admin-Only)
+  const [backingUpDb, setBackingUpDb] = useState(false);
+  const [restorePreview, setRestorePreview] = useState(null);
+  const [restoreFileName, setRestoreFileName] = useState('');
+  const [restoringDb, setRestoringDb] = useState(false);
+  const [restoreProgress, setRestoreProgress] = useState(0);
+  const [restoreStage, setRestoreStage] = useState('');
+  const [restoreError, setRestoreError] = useState('');
+  const [resetMode, setResetMode] = useState('transactions');
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resettingDb, setResettingDb] = useState(false);
+  const [resetError, setResetError] = useState('');
 
   // State Test Publish MQTT
   const [testTopic, setTestTopic] = useState('digiwms/rfid/gate-alarm');
@@ -287,8 +459,10 @@ export default function DashboardOverviewPage({
 
   // Cek apakah user aktif memiliki hak akses Admin / Supervisor (RBAC Guard)
   const roleUpper = String(currentUser?.role || '').toUpperCase();
-  const isAdminOrSupervisor =
-    roleUpper.includes('ADMIN') || roleUpper.includes('SUPERVISOR');
+  const isAdmin = roleUpper === 'ADMIN';
+  const effectiveCurrentPerms = getEffectivePermissions(currentUser);
+  const canViewUsers = isAdmin || effectiveCurrentPerms.adminUser !== 'none';
+  const isAdminOrSupervisor = isAdmin || effectiveCurrentPerms.adminUser === 'full';
 
   const fetchSummaryAndProducts = async () => {
     try {
@@ -368,6 +542,16 @@ export default function DashboardOverviewPage({
     }
   }, [lastEvent]);
 
+  useEffect(() => {
+    if (!restoringDb) return;
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [restoringDb]);
+
   const handleAddUser = async (e) => {
     e.preventDefault();
     if (!isAdminOrSupervisor) {
@@ -393,6 +577,7 @@ export default function DashboardOverviewPage({
           password: '123456',
           full_name: '',
           role: 'WAREHOUSE_STAFF',
+          custom_permissions: null,
         });
         setShowAddUserModal(false);
         fetchUsersAndLogs();
@@ -419,6 +604,10 @@ export default function DashboardOverviewPage({
       full_name: u.full_name,
       role: u.role,
       password: '',
+      custom_permissions:
+        u.custom_permissions && typeof u.custom_permissions === 'object'
+          ? { ...u.custom_permissions }
+          : null,
     });
   };
 
@@ -426,10 +615,18 @@ export default function DashboardOverviewPage({
     e.preventDefault();
     if (!editingUser) return;
     try {
+      const payload = {
+        full_name: editUserForm.full_name,
+        role: editUserForm.role,
+        password: editUserForm.password,
+      };
+      if (isAdmin) {
+        payload.custom_permissions = editUserForm.custom_permissions;
+      }
       const res = await fetch(`${API_BASE_URL}/users/${editingUser.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editUserForm),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (res.ok) {
@@ -456,9 +653,12 @@ export default function DashboardOverviewPage({
       const res = await fetch(`${API_BASE_URL}/users/${userId}/toggle`, {
         method: 'PATCH',
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
         showNotification?.('Status aktif personel berhasil diperbarui', 'info');
         fetchUsersAndLogs();
+      } else {
+        showNotification?.(json.message || 'Gagal mengubah status akun', 'error');
       }
     } catch (err) {
       console.error(err);
@@ -521,6 +721,193 @@ export default function DashboardOverviewPage({
       console.error(err);
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleBackupDatabase = async () => {
+    if (!isAdmin) {
+      showNotification?.('Hanya ADMIN yang dapat mengunduh backup database.', 'error');
+      return;
+    }
+    setBackingUpDb(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/system/backup`);
+      const json = await res.json();
+      if (!res.ok) {
+        showNotification?.(json?.message || 'Gagal membuat backup database', 'error');
+        return;
+      }
+      const backupObj = json.data;
+      const jsonStr = JSON.stringify(backupObj, null, 2);
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `DIGI_WMS_Backup_${stamp}.json`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showNotification?.(
+        `Backup berhasil diunduh (${backupObj?.summary?.total_rows ?? 0} baris data).`,
+        'success'
+      );
+      fetchUsersAndLogs();
+    } catch (err) {
+      showNotification?.(`Gagal backup database: ${err.message}`, 'error');
+    } finally {
+      setBackingUpDb(false);
+    }
+  };
+
+  const handleSelectRestoreFile = (e) => {
+    setRestoreError('');
+    const file = e.target.files?.[0];
+    if (!file) {
+      setRestorePreview(null);
+      setRestoreFileName('');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        if (parsed?.format !== 'digiwms_backup_v1' || !parsed?.tables) {
+          showNotification?.(
+            'Format file tidak valid! Pilih file JSON backup dari DIGI WMS (digiwms_backup_v1).',
+            'error'
+          );
+          setRestorePreview(null);
+          setRestoreFileName('');
+          return;
+        }
+        setRestorePreview(parsed);
+        setRestoreFileName(file.name);
+      } catch {
+        showNotification?.('File JSON rusak atau tidak dapat dibaca.', 'error');
+        setRestorePreview(null);
+        setRestoreFileName('');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleRestoreDatabase = async () => {
+    if (!isAdmin || !restorePreview) return;
+    const totalRows =
+      restorePreview?.summary?.total_rows ??
+      Object.values(restorePreview.tables || {}).reduce(
+        (acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0),
+        0
+      );
+    const confirmed = window.confirm(
+      `PERINGATAN: Proses Restore akan menimpa seluruh data gudang & transaksi saat ini dengan data backup (${totalRows} baris dari ${restorePreview.exported_at || '-'}).\n\nAkun login user tetap aman dan tidak dihapus. Lanjutkan restore?`
+    );
+    if (!confirmed) return;
+
+    setRestoringDb(true);
+    setRestoreProgress(8);
+    setRestoreStage('Menyiapkan paket backup JSON...');
+    setRestoreError('');
+
+    const progressTimer = setInterval(() => {
+      setRestoreProgress((prev) => {
+        const next = Math.min(90, prev + Math.max(1, Math.round((90 - prev) * 0.14)));
+        if (next < 35) {
+          setRestoreStage('Mengirim data backup ke server...');
+        } else if (next <= 70) {
+          setRestoreStage('Memulihkan tabel & baris data dalam transaksi atomik...');
+        } else {
+          setRestoreStage('Memverifikasi relasi foreign key & menyelesaikan transaksi...');
+        }
+        return next;
+      });
+    }, 350);
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/system/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(restorePreview),
+      });
+      clearInterval(progressTimer);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const errMsg = json?.message || `Gagal melakukan restore database (HTTP ${res.status})`;
+        setRestoreProgress(0);
+        setRestoreStage('');
+        setRestoreError(errMsg);
+        showNotification?.(errMsg, 'error');
+        return;
+      }
+      setRestoreProgress(95);
+      setRestoreStage('Menyinkronkan ulang data dashboard & pengaturan...');
+      await Promise.all([fetchSummaryAndProducts(), fetchUsersAndLogs(), fetchSettings()]);
+      setRestoreProgress(100);
+      setRestoreStage('Restore database selesai!');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      showNotification?.(json.message || 'Restore database berhasil!', 'success');
+      setRestorePreview(null);
+      setRestoreFileName('');
+      setRestoreError('');
+    } catch (err) {
+      clearInterval(progressTimer);
+      const errMsg = `Gagal restore database: ${err.message}`;
+      setRestoreProgress(0);
+      setRestoreStage('');
+      setRestoreError(errMsg);
+      showNotification?.(errMsg, 'error');
+    } finally {
+      clearInterval(progressTimer);
+      setRestoringDb(false);
+      setRestoreProgress(0);
+      setRestoreStage('');
+    }
+  };
+
+  const handleResetDatabase = async () => {
+    if (!isAdmin) return;
+    const trimmedCode = resetConfirmText.trim();
+    if (!trimmedCode) {
+      showNotification?.('Masukkan kode konfirmasi reset terlebih dahulu.', 'error');
+      return;
+    }
+    const modeLabel =
+      resetMode === 'all'
+        ? 'SELURUH DATA TRANSAKSI + MASTER PRODUK'
+        : 'SELURUH DATA TRANSAKSI OPERASIONAL (Master Produk dipertahankan dengan stok 0)';
+    const confirmed = window.confirm(
+      `PERINGATAN KERAS: Anda akan MENGHAPUS PERMANEN ${modeLabel}.\n\nAkun User, Rak Lokasi & Audit Log tetap aman. Tindakan ini tidak bisa dibatalkan kecuali melalui Restore Backup JSON. Lanjutkan?`
+    );
+    if (!confirmed) return;
+
+    setResettingDb(true);
+    setResetError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/system/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: trimmedCode, mode: resetMode }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const errMsg = json?.message || 'Gagal mereset database';
+        setResetError(errMsg);
+        showNotification?.(errMsg, 'error');
+        return;
+      }
+      showNotification?.(json.message || 'Data sistem berhasil di-reset!', 'success');
+      setResetConfirmText('');
+      setResetError('');
+      fetchSummaryAndProducts();
+      fetchUsersAndLogs();
+    } catch (err) {
+      const errMsg = `Gagal reset database: ${err.message}`;
+      setResetError(errMsg);
+      showNotification?.(errMsg, 'error');
+    } finally {
+      setResettingDb(false);
     }
   };
 
@@ -1099,8 +1486,8 @@ export default function DashboardOverviewPage({
   // MENU 2: MANAJEMEN USER (RBAC) & AUDIT LOG KEAMANAN (Menu Khusus Orang 4)
   // ============================================================================
   if (activeMenu === 'users') {
-    // Proteksi RBAC: Jangan tampilkan halaman Manajemen User jika bukan Admin atau Supervisor
-    if (!isAdminOrSupervisor) {
+    // Proteksi RBAC: Jangan tampilkan halaman Manajemen User jika akses ditutup ('none')
+    if (!canViewUsers) {
       return (
         <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center space-y-4 shadow-sm max-w-xl mx-auto my-12">
           <div className="w-16 h-16 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto text-3xl shadow-inner border border-rose-100">
@@ -1220,9 +1607,15 @@ export default function DashboardOverviewPage({
             {
               accessorKey: 'id',
               header: 'ID',
-              cell: ({ row }) => (
-                <span className="font-mono text-muted-foreground">#{row.original.id}</span>
-              ),
+              cell: ({ row }) => {
+                const rawId = String(row.original.id ?? '');
+                const shortId = rawId.length > 10 ? rawId.slice(0, 8) : rawId;
+                return (
+                  <span title={rawId} className="font-mono text-muted-foreground">
+                    #{shortId}
+                  </span>
+                );
+              },
             },
             {
               accessorKey: 'full_name',
@@ -1255,10 +1648,80 @@ export default function DashboardOverviewPage({
               accessorKey: 'role',
               header: 'Role (RBAC)',
               cell: ({ row }) => (
-                <Badge variant="secondary" className="font-mono text-[11px]">
-                  {row.original.role}
-                </Badge>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <Badge variant="secondary" className="font-mono text-[11px]">
+                    {row.original.role}
+                  </Badge>
+                  {hasCustomPermissions(row.original) && (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    >
+                      Custom
+                    </Badge>
+                  )}
+                </div>
               ),
+            },
+            {
+              id: 'perm_gudang',
+              header: () => <span className="block text-center">Gudang</span>,
+              enableSorting: false,
+              cell: ({ row }) =>
+                renderPermissionCell(
+                  getEffectivePermissions(row.original).gudang,
+                  'Operasional Gudang'
+                ),
+            },
+            {
+              id: 'perm_pos',
+              header: () => <span className="block text-center">POS</span>,
+              enableSorting: false,
+              cell: ({ row }) =>
+                renderPermissionCell(
+                  getEffectivePermissions(row.original).pos,
+                  'Kasir & Retur POS'
+                ),
+            },
+            {
+              id: 'perm_gate',
+              header: () => <span className="block text-center">Gate</span>,
+              enableSorting: false,
+              cell: ({ row }) =>
+                renderPermissionCell(
+                  getEffectivePermissions(row.original).gate,
+                  'Keamanan & Gate'
+                ),
+            },
+            {
+              id: 'perm_aset',
+              header: () => <span className="block text-center">Aset</span>,
+              enableSorting: false,
+              cell: ({ row }) =>
+                renderPermissionCell(
+                  getEffectivePermissions(row.original).aset,
+                  'Manajemen Aset'
+                ),
+            },
+            {
+              id: 'perm_laporan',
+              header: () => <span className="block text-center">Laporan</span>,
+              enableSorting: false,
+              cell: ({ row }) =>
+                renderPermissionCell(
+                  getEffectivePermissions(row.original).laporan,
+                  'Laporan & Akuntansi'
+                ),
+            },
+            {
+              id: 'perm_admin_user',
+              header: () => <span className="block text-center">User & Set.</span>,
+              enableSorting: false,
+              cell: ({ row }) =>
+                renderPermissionCell(
+                  getEffectivePermissions(row.original).adminUser,
+                  'Manajemen User & Pengaturan'
+                ),
             },
             {
               id: 'status',
@@ -1304,8 +1767,10 @@ export default function DashboardOverviewPage({
                       type="button"
                       variant="ghost"
                       size="sm"
+                      disabled={isSelf}
+                      title={isSelf ? 'Tidak dapat menonaktifkan akun sendiri' : ''}
                       onClick={() => handleToggleUserStatus(u.id)}
-                      className="h-7 px-2 text-xs"
+                      className="h-7 px-2 text-xs disabled:opacity-40"
                     >
                       {u.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                     </Button>
@@ -1336,6 +1801,8 @@ export default function DashboardOverviewPage({
                 { value: 'ADMIN', label: 'ADMIN' },
                 { value: 'SUPERVISOR', label: 'SUPERVISOR' },
                 { value: 'WAREHOUSE_STAFF', label: 'WAREHOUSE_STAFF' },
+                { value: 'OPERATOR', label: 'OPERATOR' },
+                { value: 'KASIR_POS', label: 'KASIR_POS' },
                 { value: 'SECURITY', label: 'SECURITY' },
               ],
             },
@@ -1442,7 +1909,23 @@ export default function DashboardOverviewPage({
                     { value: 'ADMIN', label: 'ADMIN' },
                     { value: 'SUPERVISOR', label: 'SUPERVISOR' },
                     { value: 'WAREHOUSE_STAFF', label: 'WAREHOUSE_STAFF' },
+                    { value: 'OPERATOR', label: 'OPERATOR' },
+                    { value: 'KASIR_POS', label: 'KASIR_POS' },
                     { value: 'SECURITY', label: 'SECURITY' },
+                  ],
+                },
+                {
+                  key: 'action',
+                  label: 'Aktivitas',
+                  options: [
+                    { value: 'USER_LOGIN', label: 'Masuk Sistem (Login)' },
+                    { value: 'USER_LOGOUT', label: 'Keluar Sistem (Logout)' },
+                    { value: 'CREATE_USER', label: 'Tambah Pengguna' },
+                    { value: 'UPDATE_USER', label: 'Ubah Pengguna' },
+                    { value: 'ENCODE_RFID_TAG', label: 'Daftar Tag RFID' },
+                    { value: 'PUTAWAY_RACK', label: 'Simpan ke Rak' },
+                    { value: 'AUTHORIZE_OUTBOUND', label: 'Izin Keluar Barang' },
+                    { value: 'POS_CHECKOUT', label: 'Transaksi Kasir' },
                   ],
                 },
               ]}
@@ -1455,7 +1938,7 @@ export default function DashboardOverviewPage({
         {/* Modal Tambah Personel Baru */}
         {showAddUserModal && (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+            <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-100">
               <div className="flex justify-between items-center mb-4">
                 <h3 className="font-bold text-lg text-slate-900">
                   Daftarkan Personel Gudang Baru
@@ -1518,16 +2001,31 @@ export default function DashboardOverviewPage({
                   </label>
                   <select
                     value={newUserForm.role}
-                    onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value })}
+                    onChange={(e) =>
+                      setNewUserForm({
+                        ...newUserForm,
+                        role: e.target.value,
+                        custom_permissions: null,
+                      })
+                    }
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   >
                     <option value="ADMIN">ADMIN (Akses Penuh Sistem)</option>
                     <option value="SUPERVISOR">SUPERVISOR (Otorisasi & Opname)</option>
                     <option value="WAREHOUSE_STAFF">WAREHOUSE_STAFF (Operator Gudang)</option>
+                    <option value="OPERATOR">OPERATOR (Operator Inbound & Rak)</option>
                     <option value="SECURITY">SECURITY (Petugas Gate RFID)</option>
                     <option value="KASIR_POS">KASIR_POS (Kasir & Gate Pass)</option>
                   </select>
                 </div>
+
+                {/* Pengaturan Custom Hak Akses Modul 3-Level (Tutup / View / Penuh) */}
+                <ModulePermissionEditor
+                  formState={newUserForm}
+                  setFormState={setNewUserForm}
+                  isAdmin={isAdmin}
+                />
+
                 <div className="flex justify-end space-x-3 pt-4 border-t border-slate-100">
                   <button
                     type="button"
@@ -1552,7 +2050,7 @@ export default function DashboardOverviewPage({
         {/* Modal Edit Personel / Reset Password */}
         {editingUser && (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+            <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-100">
               <div className="flex justify-between items-center mb-4">
                 <h3 className="font-bold text-lg text-slate-900">
                   Edit Personel (@{editingUser.username})
@@ -1585,12 +2083,19 @@ export default function DashboardOverviewPage({
                   </label>
                   <select
                     value={editUserForm.role}
-                    onChange={(e) => setEditUserForm({ ...editUserForm, role: e.target.value })}
+                    onChange={(e) =>
+                      setEditUserForm({
+                        ...editUserForm,
+                        role: e.target.value,
+                        custom_permissions: null,
+                      })
+                    }
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   >
                     <option value="ADMIN">ADMIN (Akses Penuh Sistem)</option>
                     <option value="SUPERVISOR">SUPERVISOR (Otorisasi & Opname)</option>
                     <option value="WAREHOUSE_STAFF">WAREHOUSE_STAFF (Operator Gudang)</option>
+                    <option value="OPERATOR">OPERATOR (Operator Inbound & Rak)</option>
                     <option value="SECURITY">SECURITY (Petugas Gate RFID)</option>
                     <option value="KASIR_POS">KASIR_POS (Kasir & Gate Pass)</option>
                   </select>
@@ -1609,6 +2114,14 @@ export default function DashboardOverviewPage({
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono"
                   />
                 </div>
+
+                {/* Pengaturan Custom Hak Akses Modul 3-Level (Tutup / View / Penuh) */}
+                <ModulePermissionEditor
+                  formState={editUserForm}
+                  setFormState={setEditUserForm}
+                  isAdmin={isAdmin}
+                />
+
                 <div className="flex justify-end space-x-3 pt-4 border-t border-slate-100">
                   <button
                     type="button"
@@ -1952,91 +2465,370 @@ export default function DashboardOverviewPage({
             </CardContent>
           </Card>
         </div>
+
+        {/* Panel Backup, Restore & Reset Database (Khusus ADMIN) */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <Database className="h-5 w-5 text-primary" />
+                <div>
+                  <CardTitle className="text-base">Backup, Restore & Reset Database</CardTitle>
+                  <CardDescription>
+                    Kelola salinan penuh data master & transaksi gudang (format JSON aman, tanpa password user).
+                  </CardDescription>
+                </div>
+              </div>
+              <Badge variant={isAdmin ? 'default' : 'secondary'}>
+                {isAdmin ? '🔓 Akses Penuh ADMIN' : '🔒 Terkunci (Khusus ADMIN)'}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {!isAdmin ? (
+              <div className="p-4 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300">
+                <b>Proteksi Keamanan:</b> Fitur Backup, Restore, dan Reset Database hanya tersedia untuk akun dengan role <b>ADMIN</b> demi mencegah kehilangan atau perubahan data operasional secara tidak sengaja.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {/* 1. BACKUP */}
+                <div className="flex flex-col justify-between rounded-xl border bg-muted/20 p-4 space-y-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <Download className="h-4 w-4 text-emerald-600" />
+                      <span>1. Backup Database (.json)</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Mengunduh seluruh data master produk, rak lokasi, GRN, tag RFID, master box, picking, penjualan POS, gate pass, stock opname, dan aset ke file JSON.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={handleBackupDatabase}
+                    disabled={backingUpDb}
+                    className="w-full gap-1.5"
+                  >
+                    <Download className="h-4 w-4" />
+                    {backingUpDb ? 'Menyiapkan Backup...' : 'Unduh Backup (.json)'}
+                  </Button>
+                </div>
+
+                {/* 2. RESTORE */}
+                <div className="flex flex-col justify-between rounded-xl border bg-muted/20 p-4 space-y-4">
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <Upload className="h-4 w-4 text-blue-600" />
+                      <span>2. Restore dari File Backup</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Memulihkan kondisi database dari file backup JSON dalam satu transaksi atomik. Akun user login tidak akan tertimpa.
+                    </p>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleSelectRestoreFile}
+                      className="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium hover:file:bg-accent"
+                    />
+                    {restorePreview && (
+                      <div className="rounded-lg border bg-background p-2.5 text-[11px] space-y-0.5">
+                        <p className="font-semibold text-foreground truncate">
+                          File: {restoreFileName}
+                        </p>
+                        <p className="text-muted-foreground">
+                          Waktu Backup:{' '}
+                          {restorePreview.exported_at
+                            ? new Date(restorePreview.exported_at).toLocaleString('id-ID')
+                            : '-'}
+                        </p>
+                        <p className="text-muted-foreground">
+                          Isi: {restorePreview.summary?.table_count ?? Object.keys(restorePreview.tables || {}).length} tabel ·{' '}
+                          {restorePreview.summary?.total_rows ?? 0} baris data
+                        </p>
+                      </div>
+                    )}
+                    {restoreError && (
+                      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-[11px] text-destructive break-words">
+                        {restoreError}
+                      </div>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleRestoreDatabase}
+                    disabled={!restorePreview || restoringDb}
+                    className="w-full gap-1.5 border-blue-500/40 text-blue-700 hover:bg-blue-500/10 dark:text-blue-300"
+                  >
+                    <Upload className="h-4 w-4" />
+                    {restoringDb ? 'Memulihkan Data...' : 'Restore Database Sekarang'}
+                  </Button>
+                </div>
+
+                {/* 3. RESET */}
+                <div className="flex flex-col justify-between rounded-xl border border-destructive/30 bg-destructive/5 p-4 space-y-4">
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-destructive">
+                      <AlertTriangle className="h-4 w-4" />
+                      <span>3. Reset Data Sistem</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Bersihkan data uji coba sebelum operasional live. Akun User, Rak Lokasi & Audit Log tetap aman.
+                    </p>
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase text-muted-foreground mb-1">
+                        Mode Reset
+                      </label>
+                      <select
+                        value={resetMode}
+                        onChange={(e) => setResetMode(e.target.value)}
+                        className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 py-1 text-xs shadow-sm"
+                      >
+                        <option value="transactions">
+                          Reset Transaksi Saja (Produk & Rak Aman, Stok → 0)
+                        </option>
+                        <option value="all">
+                          Reset Transaksi + Master Produk (Hapus Daftar Barang)
+                        </option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase text-muted-foreground mb-1">
+                        Kode Konfirmasi Reset
+                      </label>
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        placeholder="Masukkan kode dari .env server"
+                        value={resetConfirmText}
+                        onChange={(e) => {
+                          setResetConfirmText(e.target.value);
+                          if (resetError) setResetError('');
+                        }}
+                        className="flex h-9 w-full rounded-md border border-destructive/40 bg-background px-3 py-1 text-xs font-mono shadow-sm"
+                      />
+                    </div>
+                    {resetError && (
+                      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-[11px] text-destructive break-words">
+                        {resetError}
+                      </div>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={handleResetDatabase}
+                    disabled={!resetConfirmText.trim() || resettingDb}
+                    className="w-full gap-1.5"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    {resettingDb ? 'Mereset Database...' : 'Reset Data Sekarang'}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {restoringDb && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="restore-overlay-title"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 select-none pointer-events-auto"
+          >
+            <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl space-y-5 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">
+                {restoreProgress >= 100 ? (
+                  <CheckCircle2 className="h-8 w-8 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Loader2 className="h-8 w-8 animate-spin" />
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <h3 id="restore-overlay-title" className="text-lg font-bold text-foreground">
+                  Memulihkan Database...
+                </h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Mohon tunggu dan jangan klik menu lain atau menutup halaman hingga proses mencapai 100%.
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="text-3xl font-extrabold tabular-nums text-blue-600 dark:text-blue-400">
+                  {restoreProgress}%
+                </div>
+                <div className="h-3 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-blue-600 transition-all duration-300 ease-out"
+                    style={{ width: `${restoreProgress}%` }}
+                  />
+                </div>
+                <p className="text-xs font-medium text-foreground">
+                  {restoreStage || 'Memproses restore database...'}
+                </p>
+              </div>
+
+              {restoreFileName && (
+                <div className="rounded-lg border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground truncate">
+                  File backup: <span className="font-mono text-foreground">{restoreFileName}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
 
   // ============================================================================
-  // MENU 5: FLYER PROMOSI (Persis Template Awal digiwms.html)
+  // MENU 5: FLYER PROMOSI (UI Modern Shadcn & Fitur Terbaru DIGI WMS)
   // ============================================================================
+  const flyerFeatures = [
+    {
+      title: 'RFID Tagging Massal (500 Tag)',
+      desc: 'Cetak & registrasi hingga 500 EPC UHF dalam 1 transaksi dengan proteksi kuota GRN otomatis.',
+    },
+    {
+      title: 'Master Box Multi-Level',
+      desc: 'Kelola Master Carton & Inner Box dengan preset satuan ½ Lusin, 1 Lusin, 1 Kodi, hingga 1 Gross.',
+    },
+    {
+      title: 'Putaway & Expand Kapasitas Rak',
+      desc: 'Proteksi kapasitas rak real-time (tag + box) lengkap dengan ekspansi kapasitas 1-klik.',
+    },
+    {
+      title: 'Gate Security & Alarm Live',
+      desc: 'Verifikasi Gate Pass AUTHORIZED_OUT di pos satpam dengan deteksi lintasan antena otomatis.',
+    },
+    {
+      title: 'Kasir POS, Retur & Pengiriman B2B',
+      desc: 'Checkout satuan atau Master Box utuh dengan rincian kemasan lengkap di invoice & surat jalan.',
+    },
+    {
+      title: 'Aset, Opname & Jurnal Akuntansi',
+      desc: 'Pelacakan aset, stock opname handheld, audit log login lengkap, dan jurnal double-entry seimbang.',
+    },
+  ];
+
+  const handleCopyFlyerLink = async () => {
+    try {
+      await navigator.clipboard?.writeText(window.location.origin);
+      showNotification?.('Tautan portal DIGI WMS berhasil disalin ke clipboard!', 'success');
+    } catch {
+      showNotification?.('Tautan flyer promosi siap dibagikan!', 'success');
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-blue-800 p-6 sm:p-8 rounded-3xl text-white shadow-xl flex flex-col md:flex-row justify-between items-center gap-6">
-        <div className="max-w-xl">
-          <span className="bg-amber-500 text-slate-950 font-bold text-xs px-3 py-1 rounded-full uppercase tracking-wider">
-            Promo Terbatas
-          </span>
-          <h2 className="text-2xl sm:text-3xl font-bold mt-2">DIGI WMS Profesional</h2>
-          <p className="text-blue-100 text-sm mt-2">
-            Nikmati semua fitur warehouse management system tercanggih tanpa batasan. Kelola stok, penerimaan, picking, packing, dan pengiriman dengan harga sangat terjangkau.
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <Badge variant="secondary" className="mb-2">Materi Promosi Resmi</Badge>
+          <h2 className="text-2xl font-bold tracking-tight text-foreground">Flyer Promosi DIGI WMS</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Brosur ringkas fitur unggulan DIGI WMS untuk presentasi klien atau dibagikan via WhatsApp.
           </p>
-          <div className="mt-6 flex flex-wrap gap-3">
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={handleCopyFlyerLink}>
+            <ArrowUpRight className="h-4 w-4 mr-1" /> Salin Tautan
+          </Button>
+          <Button asChild size="sm">
             <a
-              href="https://wa.me/628999802026?text=Halo%20DIGI%20WMS,%20saya%20tertarik%20dengan%20promo%20WMS%20Rp149rb/bulan"
+              href="https://wa.me/628999802026?text=Halo%20DIGI%20WMS,%20saya%20tertarik%20dengan%20paket%20WMS%20Rp149rb/bulan"
               target="_blank"
               rel="noreferrer"
-              className="bg-emerald-500 hover:bg-emerald-600 text-white px-6 py-3 rounded-xl font-bold text-sm shadow-lg shadow-emerald-500/30 flex items-center space-x-2 transition-all"
             >
-              <span>💬</span>
-              <span>Pesan Promo via WhatsApp</span>
+              Hubungi WhatsApp
             </a>
-            <button
-              onClick={() =>
-                showNotification?.('Tautan flyer promosi berhasil disalin!', 'success')
-              }
-              className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-5 py-3 rounded-xl font-semibold text-sm transition-all flex items-center space-x-2"
-            >
-              <span>🔗</span>
-              <span>Bagikan Flyer</span>
-            </button>
-          </div>
-        </div>
-        <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/20 text-center">
-          <p className="text-xs text-blue-200 uppercase tracking-wider font-semibold">
-            Hubungi Kami Sekarang
-          </p>
-          <p className="text-xl font-extrabold mt-1 text-amber-400">+62 89-9980-2026</p>
-          <p className="text-xs text-blue-100 mt-0.5">admin@digiwms.com</p>
+          </Button>
         </div>
       </div>
 
-      {/* Flyer Showcase */}
-      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col items-center">
-        <div className="w-full max-w-2xl bg-slate-900 rounded-2xl overflow-hidden shadow-2xl border border-slate-200 relative group">
-          <img
-            src="https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=1000&auto=format&fit=crop&q=80"
-            alt="Flyer WMS Promo"
-            className="w-full h-auto object-cover max-h-[520px] opacity-90 group-hover:scale-105 transition-all duration-500"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent flex flex-col justify-end p-6 sm:p-8 text-white">
-            <span className="bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded-full w-max mb-2">
-              OFFICIAL FLYER DIGI WMS
-            </span>
-            <h3 className="text-xl sm:text-2xl font-extrabold">Warehouse Management System</h3>
-            <p className="text-slate-300 text-xs sm:text-sm mt-1">
-              Kelola gudang lebih mudah, cepat, dan akurat dengan sistem terintegrasi.
-            </p>
-            <div className="mt-4 flex items-center justify-between flex-wrap gap-4 pt-4 border-t border-slate-800">
-              <div className="flex items-center space-x-2">
-                <div className="bg-amber-500 text-slate-950 font-black px-3 py-1.5 rounded-xl text-sm shadow-lg">
-                  Rp149rb /bulan
-                </div>
-                <span className="text-xs text-slate-400">
-                  Harga Spesial Promo khusus bulan ini!
-                </span>
+      <Card className="overflow-hidden border-border shadow-sm">
+        <div className="bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white p-6 sm:p-10">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="max-w-2xl space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className="bg-amber-400 text-slate-950 hover:bg-amber-400 font-bold">
+                  PROMO SPESIAL
+                </Badge>
+                <Badge variant="outline" className="border-white/25 text-blue-100">
+                  Cloud Web + UHF RFID + POS
+                </Badge>
               </div>
+              <h3 className="text-2xl sm:text-4xl font-extrabold tracking-tight">
+                DIGI WMS — Smart RFID Warehouse &amp; POS
+              </h3>
+              <p className="text-sm sm:text-base text-blue-100/90 leading-relaxed">
+                Solusi manajemen gudang end-to-end berbasis RFID UHF &amp; Master Box: mulai dari penerimaan GRN, putaway rak berproteksi kapasitas, pengiriman B2B, kasir POS, keamanan gerbang, hingga laporan akuntansi.
+              </p>
+            </div>
+
+            <div className="shrink-0 rounded-2xl border border-white/15 bg-white/10 backdrop-blur-md p-5 text-center min-w-[220px]">
+              <p className="text-[11px] uppercase tracking-wider font-semibold text-blue-200">
+                Paket Langganan Mulai
+              </p>
+              <p className="text-3xl font-black text-amber-400 mt-1">
+                Rp149rb<span className="text-sm font-medium text-blue-100">/bln</span>
+              </p>
+              <p className="text-xs text-blue-100/80 mt-1">Gratis setup awal &amp; demo online</p>
+              <div className="mt-3 pt-3 border-t border-white/15 text-xs space-y-0.5">
+                <p className="font-bold text-white">+62 89-9980-2026</p>
+                <p className="text-blue-200">admin@digiwms.com</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <CardContent className="p-6 sm:p-8 space-y-6 bg-card">
+          <div>
+            <h4 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-4">
+              6 Keunggulan Utama Sistem
+            </h4>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {flyerFeatures.map((item, idx) => (
+                <div
+                  key={item.title}
+                  className="rounded-xl border border-border bg-muted/30 p-4 space-y-1.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-bold">
+                      {idx + 1}
+                    </span>
+                    <h5 className="font-semibold text-sm text-foreground">{item.title}</h5>
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">{item.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-border bg-muted/40 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  Siap Pakai untuk Gudang Retail, Konveksi, Distribusi &amp; Manufaktur
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Mendukung RBAC multi-role (Admin, Supervisor, Gudang, Operator, Kasir, Security).
+                </p>
+              </div>
+            </div>
+            <Button asChild size="sm" className="shrink-0">
               <a
                 href="https://wa.me/628999802026?text=Halo%20DIGI%20WMS,%20saya%20ingin%20berlangganan%20WMS%20Rp149rb/bulan"
                 target="_blank"
                 rel="noreferrer"
-                className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow-md transition-all"
               >
-                Ambil Promo Ini
+                Pesan Demo &amp; Promo
               </a>
-            </div>
+            </Button>
           </div>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

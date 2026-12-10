@@ -3,12 +3,16 @@ import {
   Briefcase,
   CheckCircle2,
   ClipboardList,
+  Pencil,
   Plus,
+  Power,
   RefreshCw,
   RotateCcw,
+  Trash2,
   Wrench,
 } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
+import { tokenStorageKey } from '../../config/authSession';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -65,7 +69,29 @@ export default function AssetsPage({ showNotification, currentUser }) {
 
   const [detailAsset, setDetailAsset] = useState(null);
   const [detailHistory, setDetailHistory] = useState({ loans: [], maintenances: [] });
+  const [editAsset, setEditAsset] = useState(null);
+  const [editForm, setEditForm] = useState({
+    asset_code: '',
+    name: '',
+    category: 'Operasional Gudang',
+    epc: '',
+    location_code: 'GUDANG-UTAMA',
+    pic_name: 'Admin Gudang',
+    status: 'TERSEDIA',
+    acquisition_date: new Date().toISOString().slice(0, 10),
+    acquisition_cost: 0,
+    useful_life_years: 5,
+    salvage_value: 0,
+  });
   const [busy, setBusy] = useState(false);
+
+  const authHeaders = (withJson = true) => {
+    const token = globalThis.localStorage?.getItem(tokenStorageKey);
+    return {
+      ...(withJson ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  };
 
   const loadAssets = useCallback(async () => {
     setLoading(true);
@@ -92,7 +118,7 @@ export default function AssetsPage({ showNotification, currentUser }) {
     try {
       const res = await fetch(`${API_BASE_URL}/assets`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(true),
         body: JSON.stringify(createForm),
       });
       const json = await res.json();
@@ -108,6 +134,50 @@ export default function AssetsPage({ showNotification, currentUser }) {
     }
   };
 
+  const openEdit = (asset) => {
+    setEditAsset(asset);
+    setEditForm({
+      asset_code: asset.asset_code || '',
+      name: asset.name || '',
+      category: asset.category || 'Operasional Gudang',
+      epc: asset.epc || '',
+      location_code: asset.location_code || 'GUDANG-UTAMA',
+      pic_name: asset.pic_name || 'Admin Gudang',
+      status: asset.status || 'TERSEDIA',
+      acquisition_date: asset.acquisition_date
+        ? String(asset.acquisition_date).slice(0, 10)
+        : new Date().toISOString().slice(0, 10),
+      acquisition_cost: Number(asset.acquisition_cost || 0),
+      useful_life_years: Number(asset.useful_life_years || 5),
+      salvage_value: Number(asset.salvage_value || 0),
+    });
+  };
+
+  const handleUpdate = async (e) => {
+    e.preventDefault();
+    if (!editAsset) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/assets/${encodeURIComponent(editAsset.id)}`, {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify(editForm),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || 'Gagal memperbarui detail aset.');
+      showNotification?.(`Detail aset ${editForm.asset_code} berhasil diperbarui.`, 'success');
+      setEditAsset(null);
+      if (detailAsset && detailAsset.id === editAsset.id) {
+        setDetailAsset(null);
+      }
+      await loadAssets();
+    } catch (err) {
+      showNotification?.(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCheckout = async (e) => {
     e.preventDefault();
     if (!loanAsset) return;
@@ -115,7 +185,7 @@ export default function AssetsPage({ showNotification, currentUser }) {
     try {
       const res = await fetch(`${API_BASE_URL}/assets/${encodeURIComponent(loanAsset.id)}/checkout`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(true),
         body: JSON.stringify(loanForm),
       });
       const json = await res.json();
@@ -137,7 +207,7 @@ export default function AssetsPage({ showNotification, currentUser }) {
     try {
       const res = await fetch(`${API_BASE_URL}/assets/${encodeURIComponent(asset.id)}/return`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(true),
         body: JSON.stringify({ condition_notes: 'Dikembalikan dalam kondisi baik' }),
       });
       const json = await res.json();
@@ -158,13 +228,53 @@ export default function AssetsPage({ showNotification, currentUser }) {
     try {
       const res = await fetch(`${API_BASE_URL}/assets/${encodeURIComponent(maintAsset.id)}/maintenance`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(true),
         body: JSON.stringify(maintForm),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Gagal mencatat maintenance.');
       showNotification?.('Catatan maintenance aset tersimpan.', 'success');
       setMaintAsset(null);
+      await loadAssets();
+    } catch (err) {
+      showNotification?.(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleAsset = async (asset) => {
+    const actionText = asset.status === 'NONAKTIF' ? 'mengaktifkan kembali' : 'menonaktifkan';
+    if (!window.confirm(`Yakin ingin ${actionText} aset ${asset.asset_code} (${asset.name})?`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/assets/${encodeURIComponent(asset.id)}/toggle`, {
+        method: 'PATCH',
+        headers: authHeaders(false),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || 'Gagal mengubah status aset.');
+      showNotification?.(json.message || 'Status aset diperbarui.', 'success');
+      await loadAssets();
+    } catch (err) {
+      showNotification?.(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteAsset = async (asset) => {
+    if (!window.confirm(`HAPUS PERMANEN aset ${asset.asset_code} (${asset.name}) beserta riwayat pinjam & servisnya?`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/assets/${encodeURIComponent(asset.id)}`, {
+        method: 'DELETE',
+        headers: authHeaders(false),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || 'Gagal menghapus aset.');
+      showNotification?.(json.message || `Aset ${asset.asset_code} berhasil dihapus.`, 'success');
+      if (detailAsset?.id === asset.id) setDetailAsset(null);
       await loadAssets();
     } catch (err) {
       showNotification?.(err.message, 'error');
@@ -275,7 +385,7 @@ export default function AssetsPage({ showNotification, currentUser }) {
                 cell: ({ row }) => (
                   <div>
                     <p className="font-mono font-bold text-xs text-foreground">{row.original.asset_code}</p>
-                    <p className="text-sm font-medium text-foreground">{row.original.name}</p>
+                    <p title={row.original.name || ''} className="max-w-[200px] sm:max-w-[260px] truncate text-sm font-medium text-foreground">{row.original.name}</p>
                     {row.original.epc && (
                       <p className="font-mono text-[10px] text-muted-foreground">EPC: {row.original.epc}</p>
                     )}
@@ -302,6 +412,8 @@ export default function AssetsPage({ showNotification, currentUser }) {
                       ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                       : st === 'DIPINJAM'
                       ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                      : st === 'NONAKTIF'
+                      ? 'border-slate-400/40 bg-slate-500/10 text-slate-600 dark:text-slate-400'
                       : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300';
                   return (
                     <div className="space-y-1">
@@ -337,6 +449,11 @@ export default function AssetsPage({ showNotification, currentUser }) {
                       <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => openDetail(a)}>
                         <ClipboardList className="h-3.5 w-3.5 mr-1" /> Detail
                       </Button>
+                      {!isSecurityReadOnly && (
+                        <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => openEdit(a)}>
+                          <Pencil className="h-3 w-3 mr-1" /> Edit
+                        </Button>
+                      )}
                       {!isSecurityReadOnly && a.status === 'TERSEDIA' && (
                         <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setLoanAsset(a)}>
                           Pinjam
@@ -347,9 +464,37 @@ export default function AssetsPage({ showNotification, currentUser }) {
                           <RotateCcw className="h-3 w-3 mr-1" /> Kembalikan
                         </Button>
                       )}
-                      {!isSecurityReadOnly && (
+                      {!isSecurityReadOnly && a.status !== 'NONAKTIF' && (
                         <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setMaintAsset(a)}>
                           <Wrench className="h-3 w-3 mr-1" /> Servis
+                        </Button>
+                      )}
+                      {!isSecurityReadOnly && a.status !== 'DIPINJAM' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => handleToggleAsset(a)}
+                          className={`h-7 px-2 text-xs ${
+                            a.status === 'NONAKTIF'
+                              ? 'text-emerald-600 hover:text-emerald-700'
+                              : 'text-amber-600 hover:text-amber-700'
+                          }`}
+                        >
+                          <Power className="h-3 w-3 mr-1" /> {a.status === 'NONAKTIF' ? 'Aktifkan' : 'Nonaktifkan'}
+                        </Button>
+                      )}
+                      {!isSecurityReadOnly && a.status !== 'DIPINJAM' && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => handleDeleteAsset(a)}
+                          className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                        >
+                          <Trash2 className="h-3 w-3 mr-1" /> Hapus
                         </Button>
                       )}
                     </div>
@@ -366,6 +511,7 @@ export default function AssetsPage({ showNotification, currentUser }) {
                   { value: 'TERSEDIA', label: 'TERSEDIA' },
                   { value: 'DIPINJAM', label: 'DIPINJAM' },
                   { value: 'MAINTENANCE', label: 'MAINTENANCE' },
+                  { value: 'NONAKTIF', label: 'NONAKTIF' },
                 ],
               },
             ]}
@@ -553,7 +699,14 @@ export default function AssetsPage({ showNotification, currentUser }) {
                   <CardTitle>{detailAsset.name}</CardTitle>
                   <CardDescription>{detailAsset.category} · Lokasi: {detailAsset.location_code}</CardDescription>
                 </div>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setDetailAsset(null)}>✕</Button>
+                <div className="flex items-center gap-1">
+                  {!isSecurityReadOnly && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => openEdit(detailAsset)}>
+                      <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+                    </Button>
+                  )}
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setDetailAsset(null)}>✕</Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent className="space-y-4 text-xs">
@@ -615,6 +768,86 @@ export default function AssetsPage({ showNotification, currentUser }) {
                   </div>
                 )}
               </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+      {/* Modal Edit Detail Aset */}
+      {editAsset && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setEditAsset(null)}>
+          <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-background" onClick={(e) => e.stopPropagation()}>
+            <CardHeader>
+              <CardTitle>Edit Detail Aset · {editAsset.asset_code}</CardTitle>
+              <CardDescription>Perbarui identitas aset, PIC, lokasi, status, dan parameter penyusutan.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleUpdate} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <Label>Kode Aset *</Label>
+                    <Input required value={editForm.asset_code} onChange={(e) => setEditForm({ ...editForm, asset_code: e.target.value.toUpperCase() })} />
+                  </div>
+                  <div>
+                    <Label>Nama Aset *</Label>
+                    <Input required value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <Label>Kategori</Label>
+                    <Input value={editForm.category} onChange={(e) => setEditForm({ ...editForm, category: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>EPC RFID (Opsional)</Label>
+                    <Input className="font-mono" maxLength={24} placeholder="24 digit Hex" value={editForm.epc} onChange={(e) => setEditForm({ ...editForm, epc: e.target.value.toUpperCase() })} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <Label>Lokasi</Label>
+                    <Input value={editForm.location_code} onChange={(e) => setEditForm({ ...editForm, location_code: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>PIC</Label>
+                    <Input value={editForm.pic_name} onChange={(e) => setEditForm({ ...editForm, pic_name: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Status</Label>
+                    <select
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm"
+                      value={editForm.status}
+                      onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                    >
+                      <option value="TERSEDIA">TERSEDIA</option>
+                      <option value="DIPINJAM">DIPINJAM</option>
+                      <option value="MAINTENANCE">MAINTENANCE</option>
+                      <option value="NONAKTIF">NONAKTIF</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <Label>Tgl Perolehan</Label>
+                    <Input type="date" value={editForm.acquisition_date} onChange={(e) => setEditForm({ ...editForm, acquisition_date: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Harga Perolehan (Rp)</Label>
+                    <Input type="number" min={0} value={editForm.acquisition_cost} onChange={(e) => setEditForm({ ...editForm, acquisition_cost: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Umur Ekonomis (Thn)</Label>
+                    <Input type="number" min={1} max={50} value={editForm.useful_life_years} onChange={(e) => setEditForm({ ...editForm, useful_life_years: e.target.value })} />
+                  </div>
+                </div>
+                <div>
+                  <Label>Nilai Residu / Sisa (Rp)</Label>
+                  <Input type="number" min={0} value={editForm.salvage_value} onChange={(e) => setEditForm({ ...editForm, salvage_value: e.target.value })} />
+                </div>
+                <div className="flex justify-end gap-2 pt-3 border-t">
+                  <Button type="button" variant="outline" onClick={() => setEditAsset(null)}>Batal</Button>
+                  <Button type="submit" disabled={busy}>{busy ? 'Menyimpan...' : 'Simpan Perubahan'}</Button>
+                </div>
+              </form>
             </CardContent>
           </Card>
         </div>

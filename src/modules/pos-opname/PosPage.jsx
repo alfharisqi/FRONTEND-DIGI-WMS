@@ -8,6 +8,24 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { connectWebSerialReader, isWebSerialSupported } from '../../utils/rfidHardware';
 
+const formatIDR = (value) =>
+  new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(Number(value || 0));
+
+const formatPackLabel = (qty) => {
+  const n = Number(qty || 0);
+  if (n === 6) return '½ Lusin (6 Pcs)';
+  if (n === 12) return '1 Lusin (12 Pcs)';
+  if (n === 20) return '1 Kodi (20 Pcs)';
+  if (n === 24) return '2 Lusin (24 Pcs)';
+  if (n === 144) return '1 Gross (144 Pcs)';
+  if (n > 12 && n % 12 === 0) return `${n / 12} Lusin (${n} Pcs)`;
+  return `${n} Pcs`;
+};
+
 export default function PosPage({ showNotification, simulationMode = true }) {
   const [products, setProducts] = useState([]);
   // Pulihkan draft keranjang saat halaman POS dibuka kembali dalam tab yang sama.
@@ -239,16 +257,37 @@ if (gatePassCode) {
       maximumFractionDigits: 0,
     }).format(Number(value || 0));
 
-  const itemRows = items.map((item, index) => `
+  const itemRows = items.map((item, index) => {
+    const qty = Math.abs(Number(item.qty_change || item.qty_per_box || 1));
+    const unitPrice = Number(item.unit_price || 0);
+    const subtotal = Number(item.subtotal ?? unitPrice * qty);
+    const isBox = Boolean(item.box_code || item.box_level || qty > 1);
+    const isMaster = String(item.box_level || '').toUpperCase() === 'MASTER';
+    const packDesc = isBox
+      ? isMaster && Number(item.inner_box_count) > 0
+        ? `Master Carton${item.box_code ? ` ${item.box_code}` : ''} · ${item.inner_box_count} Inner Box × ${formatPackLabel(item.qty_per_inner)} (${formatPackLabel(qty)})`
+        : `${isMaster ? 'Master Carton' : 'Inner Box'}${item.box_code ? ` ${item.box_code}` : ''} · ${formatPackLabel(qty)}`
+      : 'Satuan (Pcs)';
+    const epcOrBox = isBox && item.box_code
+      ? `${item.box_code} / ${item.master_epc || item.epc}`
+      : item.epc;
+    const qtyText = isBox ? `1 Box (${formatPackLabel(qty)})` : '1 Pcs';
+    return `
     <tr>
       <td>${index + 1}</td>
       <td>${escapeHtml(item.sku)}</td>
-      <td>${escapeHtml(item.product_name)}</td>
-      <td>${escapeHtml(item.epc)}</td>
-      <td>${formatMoney(item.unit_price)}</td>
+      <td>
+        <strong>${escapeHtml(item.product_name || item.sku)}</strong>
+        <div style="font-size:10px;color:#475569;margin-top:2px;">${escapeHtml(packDesc)}</div>
+      </td>
+      <td style="font-family:monospace;font-size:11px;">${escapeHtml(epcOrBox)}</td>
+      <td>${escapeHtml(qtyText)}</td>
+      <td>${formatMoney(unitPrice)}</td>
+      <td><strong>${formatMoney(subtotal)}</strong></td>
       <td>${item.already_returned ? 'Sudah Diretur' : 'Belum Diretur'}</td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 
   const html = `
     <!DOCTYPE html>
@@ -366,9 +405,11 @@ if (gatePassCode) {
           <tr>
             <th>No.</th>
             <th>SKU</th>
-            <th>Produk</th>
-            <th>EPC RFID</th>
-            <th>Harga</th>
+            <th>Produk &amp; Kemasan</th>
+            <th>EPC / Kode Box</th>
+            <th>Qty</th>
+            <th>Harga Satuan</th>
+            <th>Subtotal</th>
             <th>Status Retur</th>
           </tr>
         </thead>
@@ -1623,46 +1664,94 @@ const handleCheckout = async () => {
 
             <div className="space-y-3">
               {invoiceDetail.items?.length > 0 ? (
-                invoiceDetail.items.map((item, index) => (
-                  <div
-                    key={`${item.tag_id}-${index}`}
-                    className="border border-border rounded-xl p-4"
-                  >
-                    <div className="flex justify-between items-start gap-3">
-                      <div>
-                        <p className="font-bold text-foreground">
-                          {item.product_name || item.sku}
-                          {item.product_name && (
-                            <span className="ml-2 text-xs font-mono font-normal text-muted-foreground">
-                              ({item.sku})
+                invoiceDetail.items.map((item, index) => {
+                  const qty = Math.abs(Number(item.qty_change || item.qty_per_box || 1));
+                  const unitPrice = Number(item.unit_price || 0);
+                  const subtotal = Number(item.subtotal ?? unitPrice * qty);
+                  const isBox = Boolean(item.box_code || item.box_level || qty > 1);
+                  const isMaster = String(item.box_level || '').toUpperCase() === 'MASTER';
+                  return (
+                    <div
+                      key={`${item.tag_id || item.box_code || item.epc}-${index}`}
+                      className="border border-border rounded-xl p-4"
+                    >
+                      <div className="flex justify-between items-start gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p title={item.product_name || item.sku || ''} className="max-w-[200px] sm:max-w-[260px] truncate font-bold text-foreground">
+                              {item.product_name || item.sku}
+                              {item.product_name && (
+                                <span className="ml-2 text-xs font-mono font-normal text-muted-foreground">
+                                  ({item.sku})
+                                </span>
+                              )}
+                            </p>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                isMaster
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : isBox
+                                  ? 'bg-indigo-100 text-indigo-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {isMaster ? 'Master Carton' : isBox ? 'Inner Box' : 'Satuan (Pcs)'}
                             </span>
-                          )}
-                        </p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          EPC: {item.epc}
-                          {Math.abs(Number(item.qty_change || 1)) > 1 && (
-                            <span className="ml-2 font-semibold text-foreground">
-                              · {Math.abs(Number(item.qty_change))} unit
-                              {item.box_code ? ` (${item.box_code})` : ''}
-                            </span>
-                          )}
-                        </p>
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-1 font-mono">
+                            {isBox ? 'Master EPC' : 'EPC'}: {item.master_epc || item.epc}
+                          </p>
+                        </div>
+
+                        <span className={`text-xs font-bold px-2 py-1 rounded-full shrink-0 ${
+                          item.already_returned
+                            ? 'bg-amber-100 text-amber-700'
+                            : 'bg-emerald-100 text-emerald-700'
+                        }`}>
+                          {item.already_returned ? 'Sudah Diretur' : 'Belum Diretur'}
+                        </span>
                       </div>
 
-                      <span className={`text-xs font-bold px-2 py-1 rounded-full ${
-                        item.already_returned
-                          ? 'bg-amber-100 text-amber-700'
-                          : 'bg-emerald-100 text-emerald-700'
-                      }`}>
-                        {item.already_returned ? 'Sudah Diretur' : 'Belum Diretur'}
-                      </span>
-                    </div>
+                      {isBox ? (
+                        <div className="mt-3 rounded-lg border border-blue-200/70 bg-blue-50/60 dark:bg-blue-950/20 p-3 text-xs space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-muted-foreground">
+                              Kode Box: <strong className="font-mono text-foreground">{item.box_code || '-'}</strong>
+                            </span>
+                            <span className="font-semibold text-blue-700 dark:text-blue-300">
+                              Total: {formatPackLabel(qty)}
+                            </span>
+                          </div>
+                          <div className="text-muted-foreground">
+                            Isi Kemasan:{' '}
+                            <strong className="text-foreground">
+                              {isMaster && Number(item.inner_box_count) > 0
+                                ? `1 Master Carton = ${item.inner_box_count} Inner Box × ${formatPackLabel(item.qty_per_inner)} = ${formatPackLabel(qty)}`
+                                : `1 ${isMaster ? 'Master Carton' : 'Inner Box'} = ${formatPackLabel(qty)}`}
+                            </strong>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-blue-200/50">
+                            <span className="text-muted-foreground">
+                              Harga: {formatIDR(unitPrice)} / pcs × {qty} pcs
+                            </span>
+                            <span className="font-bold text-foreground">
+                              Subtotal: {formatIDR(subtotal)}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <span>Qty: <strong className="text-foreground">1 Pcs</strong></span>
+                          <span>Harga: <strong className="text-foreground">{formatIDR(unitPrice)}</strong></span>
+                        </div>
+                      )}
 
-                    <div className="mt-3 text-xs text-muted-foreground">
-                      Status RFID: <strong>{item.tag_status || '-'}</strong>
+                      <div className="mt-2.5 text-xs text-muted-foreground">
+                        Status RFID: <strong>{item.tag_status || '-'}</strong>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               ) : (
                 <p className="text-sm text-muted-foreground">
                   Tidak ada barang pada invoice ini.

@@ -721,8 +721,8 @@ if (selectedApprovalSession.status !== 'COMPLETED_PENDING_APPROVAL') {
                   accessorKey: 'name',
                   header: 'SKU / Nama Barang',
                   cell: ({ row }) => (
-                    <div>
-                      <p className="font-medium text-foreground">{row.original.name}</p>
+                    <div className="max-w-[200px] sm:max-w-[260px]">
+                      <p title={row.original.name || ''} className="font-medium text-foreground truncate">{row.original.name}</p>
                       <span className="text-[11px] font-mono text-muted-foreground">{row.original.sku}</span>
                     </div>
                   ),
@@ -994,7 +994,7 @@ if (selectedApprovalSession.status !== 'COMPLETED_PENDING_APPROVAL') {
             {
               accessorKey: 'name',
               header: 'Barang / Deskripsi',
-              cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
+              cell: ({ row }) => <span title={row.original.name || ''} className="block max-w-[200px] sm:max-w-[260px] truncate font-medium">{row.original.name}</span>,
             },
             { accessorKey: 'antenna', header: 'Antena Gerbang' },
             {

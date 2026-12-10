@@ -46,7 +46,31 @@ export function receivedLines(products, rows) {
     if (!Number.isInteger(received_qty) || received_qty < 1 || received_qty > 2147483647) {
       throw new Error('Jumlah diterima harus bilangan bulat positif.');
     }
-    return { product_id: selectedProductId(products, row.product_id), received_qty };
+    const mode = row.input_mode === 'MASTER' || row.input_mode === 'INNER' || row.input_mode === 'PCS'
+      ? row.input_mode
+      : (Number(row.inner_box_count || 0) > 0 ? 'MASTER' : Number(row.box_count || 0) > 0 ? 'INNER' : 'PCS');
+    const isMaster = mode === 'MASTER';
+    const isPackaged = isMaster || mode === 'INNER';
+    const box_count = isPackaged ? Number(row.box_count || 0) : 0;
+    const inner_box_count = isMaster ? Number(row.inner_box_count || 0) : 0;
+    const qty_per_box = isPackaged ? Number(row.qty_per_box || 1) : 1;
+    if (isPackaged) {
+      if (!Number.isInteger(box_count) || box_count < 1) {
+        throw new Error(isMaster ? 'Jumlah Master Carton harus bilangan bulat minimal 1.' : 'Jumlah Inner Box harus bilangan bulat minimal 1.');
+      }
+      if (isMaster && (!Number.isInteger(inner_box_count) || inner_box_count < 1)) {
+        throw new Error('Jumlah Inner Box per Karton harus bilangan bulat minimal 1.');
+      }
+      if (!Number.isInteger(qty_per_box) || qty_per_box < 1) {
+        throw new Error('Isi Pcs per Inner Box harus bilangan bulat minimal 1.');
+      }
+    }
+    return {
+      product_id: selectedProductId(products, row.product_id),
+      received_qty,
+      box_level: mode,
+      ...(isPackaged ? { box_count, inner_box_count, qty_per_box } : {}),
+    };
   });
   if (new Set(lines.map(line => String(line.product_id))).size !== lines.length) throw new Error('SKU tidak boleh duplikat.');
   return lines;

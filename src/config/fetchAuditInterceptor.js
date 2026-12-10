@@ -33,7 +33,30 @@ if (typeof window !== 'undefined' && !window.__digiwmsAuditFetchPatched) {
           }
         }
 
-        return originalFetch(input, { ...init, headers });
+        return originalFetch(input, { ...init, headers }).then((response) => {
+          if (response && response.status === 403) {
+            response
+              .clone()
+              .json()
+              .then((body) => {
+                if (body?.code === 'ACCOUNT_DISABLED') {
+                  try {
+                    localStorage.removeItem(userStorageKey);
+                    localStorage.removeItem(tokenStorageKey);
+                  } catch {
+                    // ignore
+                  }
+                  window.dispatchEvent(
+                    new CustomEvent('digiwms:account-disabled', {
+                      detail: { message: body?.message },
+                    })
+                  );
+                }
+              })
+              .catch(() => {});
+          }
+          return response;
+        });
       }
     } catch {
       // Abaikan error membaca localStorage dan teruskan fetch normal

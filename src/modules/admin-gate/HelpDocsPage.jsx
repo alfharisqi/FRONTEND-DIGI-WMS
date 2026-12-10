@@ -5,15 +5,18 @@ import {
   BookOpen,
   Boxes,
   Briefcase,
+  Check,
   CheckCircle2,
   ClipboardList,
   Database,
+  Eye,
   FlaskConical,
   GitBranch,
   HelpCircle,
   Layers,
   MapPin,
   Package,
+  Play,
   Printer,
   Radio,
   Search,
@@ -23,6 +26,7 @@ import {
   Siren,
   Tag,
   Truck,
+  X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -149,7 +153,7 @@ function FlowCard({ number, title, badge, role, steps, actionButton }) {
   );
 }
 
-export default function HelpDocsPage({ switchTab }) {
+export default function HelpDocsPage({ switchTab, onStartWorkflow }) {
   const [activeDoc, setActiveDoc] = useState('overview');
   const [query, setQuery] = useState('');
 
@@ -177,6 +181,19 @@ export default function HelpDocsPage({ switchTab }) {
       >
         <span>Buka {label}</span>
         <ArrowRight className="h-3.5 w-3.5" />
+      </Button>
+    ) : null;
+
+  const wizardButton = (workflowId, label = 'Mulai Popup Panduan') =>
+    onStartWorkflow ? (
+      <Button
+        type="button"
+        size="sm"
+        onClick={() => onStartWorkflow(workflowId)}
+        className="gap-1.5"
+      >
+        <Play className="h-3.5 w-3.5" />
+        <span>{label}</span>
       </Button>
     ) : null;
 
@@ -311,6 +328,15 @@ export default function HelpDocsPage({ switchTab }) {
                     <p className="text-xs text-muted-foreground">Antena pintu keluar otomatis meloloskan barang <code>AUTHORIZED_OUT</code> & membunyikan sirine jika masih <code>IN_STOCK</code>.</p>
                   </div>
                 </div>
+
+                <Callout tone="success" title="Popup Wizard Panduan End-to-End Lintas Halaman">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span>
+                      Bingung mulai dari mana? Klik <strong>Mulai Popup Panduan</strong> di tiap alur (pada menu <em>Alur Penggunaan End-to-End</em>) untuk dipandu langkah demi langkah sambil otomatis berpindah antar halaman sistem.
+                    </span>
+                    {wizardButton('inbound-to-rack', 'Coba Panduan Barang Masuk → Rak')}
+                  </div>
+                </Callout>
               </>
             )}
 
@@ -336,7 +362,12 @@ export default function HelpDocsPage({ switchTab }) {
                     title="Barang Masuk Satuan → Tagging → Simpan ke Rak"
                     badge="Inbound Satuan"
                     role="WAREHOUSE_STAFF / ADMIN"
-                    actionButton={jumpButton('penerimaan', 'Penerimaan')}
+                    actionButton={
+                      <div className="flex flex-wrap gap-2">
+                        {wizardButton('inbound-to-rack', 'Mulai Popup Panduan')}
+                        {jumpButton('penerimaan', 'Penerimaan')}
+                      </div>
+                    }
                     steps={[
                       {
                         menu: 'Stok Barang',
@@ -370,7 +401,12 @@ export default function HelpDocsPage({ switchTab }) {
                     title="Barang Masuk Karton → Putaway Box → Break-Pack"
                     badge="Kemasan Bertingkat"
                     role="WAREHOUSE_STAFF / ADMIN"
-                    actionButton={jumpButton('master-box', 'Master Box')}
+                    actionButton={
+                      <div className="flex flex-wrap gap-2">
+                        {wizardButton('masterbox-to-rack', 'Mulai Popup Panduan')}
+                        {jumpButton('master-box', 'Master Box')}
+                      </div>
+                    }
                     steps={[
                       {
                         menu: 'Master Box',
@@ -404,7 +440,12 @@ export default function HelpDocsPage({ switchTab }) {
                     title="Order Gudang → Picking → Packing → Pengiriman & Gerbang"
                     badge="Outbound B2B"
                     role="WAREHOUSE_STAFF & SECURITY"
-                    actionButton={jumpButton('picking', 'Picking & Packing')}
+                    actionButton={
+                      <div className="flex flex-wrap gap-2">
+                        {wizardButton('outbound-b2b', 'Mulai Popup Panduan')}
+                        {jumpButton('picking', 'Picking & Packing')}
+                      </div>
+                    }
                     steps={[
                       {
                         menu: 'Picking & Packing',
@@ -438,7 +479,12 @@ export default function HelpDocsPage({ switchTab }) {
                     title="Penjualan Langsung di Toko (Kasir POS → Gerbang)"
                     badge="Retail / POS"
                     role="WAREHOUSE_STAFF / KASIR"
-                    actionButton={jumpButton('pos', 'Kasir POS')}
+                    actionButton={
+                      <div className="flex flex-wrap gap-2">
+                        {wizardButton('pos-to-gate', 'Mulai Popup Panduan')}
+                        {jumpButton('pos', 'Kasir POS')}
+                      </div>
+                    }
                     steps={[
                       {
                         menu: 'Kasir POS',
@@ -472,7 +518,12 @@ export default function HelpDocsPage({ switchTab }) {
                     title="Pengembalian Barang Pelanggan (Retur POS)"
                     badge="Purnajual"
                     role="WAREHOUSE_STAFF / SUPERVISOR"
-                    actionButton={jumpButton('retur', 'Retur POS')}
+                    actionButton={
+                      <div className="flex flex-wrap gap-2">
+                        {wizardButton('pos-return', 'Mulai Popup Panduan')}
+                        {jumpButton('retur', 'Retur POS')}
+                      </div>
+                    }
                     steps={[
                       {
                         menu: 'Retur POS',
@@ -506,7 +557,12 @@ export default function HelpDocsPage({ switchTab }) {
                     title="Audit Stock Opname & Penanganan Alarm Gerbang"
                     badge="Audit & Security"
                     role="SUPERVISOR & SECURITY"
-                    actionButton={jumpButton('rfid-opname', 'Opname Handheld')}
+                    actionButton={
+                      <div className="flex flex-wrap gap-2">
+                        {wizardButton('opname-security', 'Mulai Popup Panduan')}
+                        {jumpButton('rfid-opname', 'Opname Handheld')}
+                      </div>
+                    }
                     steps={[
                       {
                         menu: 'Opname Handheld',
@@ -554,20 +610,107 @@ export default function HelpDocsPage({ switchTab }) {
                 <p className="text-muted-foreground">
                   Setiap akun memiliki peran (<em>role</em>) dengan pembatasan akses di level UI maupun otorisasi JWT Backend:
                 </p>
+                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      <Check className="h-3.5 w-3.5" />
+                    </span>
+                    <strong className="text-foreground">Akses Penuh</strong> (Baca &amp; Mutasi)
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                      <Eye className="h-3.5 w-3.5" />
+                    </span>
+                    <strong className="text-foreground">Hanya Lihat</strong> (Read-Only)
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-muted text-muted-foreground/70">
+                      <X className="h-3 w-3" />
+                    </span>
+                    <strong className="text-foreground">Tidak Diizinkan</strong>
+                  </span>
+                </div>
                 <div className="rounded-xl border border-border overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b bg-muted/50 text-left font-semibold text-muted-foreground">
-                        <th className="p-3">Role</th>
-                        <th className="p-3">Akses Utama</th>
-                        <th className="p-3">Batasan</th>
+                        <th className="p-3 whitespace-nowrap">Role</th>
+                        <th className="p-3 text-center whitespace-nowrap">Inbound &amp; Tag</th>
+                        <th className="p-3 text-center whitespace-nowrap">Rak &amp; Box</th>
+                        <th className="p-3 text-center whitespace-nowrap">Picking &amp; Kirim</th>
+                        <th className="p-3 text-center whitespace-nowrap">Kasir &amp; Retur POS</th>
+                        <th className="p-3 text-center whitespace-nowrap">Opname &amp; Aset</th>
+                        <th className="p-3 text-center whitespace-nowrap">Gate &amp; Pass</th>
+                        <th className="p-3 text-center whitespace-nowrap">Approval &amp; Batal</th>
+                        <th className="p-3 text-center whitespace-nowrap">User &amp; Setting</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      <tr><td className="p-3 font-mono font-bold">ADMIN</td><td className="p-3">Akses penuh seluruh modul, Manajemen User, dan Pengaturan Sistem.</td><td className="p-3 text-muted-foreground">-</td></tr>
-                      <tr><td className="p-3 font-mono font-bold">SUPERVISOR</td><td className="p-3">Persetujuan selisih Stock Opname, Pengaturan Sistem, Pembatalan GRN/Picking, & Manajemen User.</td><td className="p-3 text-muted-foreground">-</td></tr>
-                      <tr><td className="p-3 font-mono font-bold">WAREHOUSE_STAFF</td><td className="p-3">Penerimaan, Tagging, Master Box, Putaway, Picking/Packing, Outbound, POS, & Opname.</td><td className="p-3 text-muted-foreground">Tidak dapat mengelola User / Pengaturan Sistem (View).</td></tr>
-                      <tr><td className="p-3 font-mono font-bold">SECURITY</td><td className="p-3">Terminal Keamanan & Pass, Monitor Gate & Alarm Live, serta melihat Stok per Rak & Ledger.</td><td className="p-3 text-muted-foreground">Mode Lihat (Read-Only) pada menu operasional gudang & POS.</td></tr>
+                      {[
+                        {
+                          role: 'ADMIN',
+                          desc: 'Super Administrator',
+                          perms: ['full', 'full', 'full', 'full', 'full', 'full', 'full', 'full'],
+                        },
+                        {
+                          role: 'SUPERVISOR',
+                          desc: 'Kepala Gudang & Approval',
+                          perms: ['full', 'full', 'full', 'full', 'full', 'full', 'full', 'full'],
+                        },
+                        {
+                          role: 'WAREHOUSE_STAFF',
+                          desc: 'Staf Operasional Gudang',
+                          perms: ['full', 'full', 'full', 'full', 'full', 'full', 'none', 'view'],
+                        },
+                        {
+                          role: 'OPERATOR',
+                          desc: 'Operator Inbound & Rak',
+                          perms: ['full', 'full', 'full', 'view', 'full', 'view', 'none', 'none'],
+                        },
+                        {
+                          role: 'KASIR_POS / CASHIER',
+                          desc: 'Kasir POS & Gate Pass POS',
+                          perms: ['view', 'view', 'view', 'full', 'view', 'full', 'none', 'none'],
+                        },
+                        {
+                          role: 'SECURITY',
+                          desc: 'Petugas Keamanan Gerbang',
+                          perms: ['view', 'view', 'view', 'view', 'view', 'full', 'none', 'none'],
+                        },
+                      ].map((row) => (
+                        <tr key={row.role} className="hover:bg-muted/30">
+                          <td className="p-3 whitespace-nowrap">
+                            <span className="block font-mono font-bold text-foreground">{row.role}</span>
+                            <span className="text-[11px] text-muted-foreground">{row.desc}</span>
+                          </td>
+                          {row.perms.map((level, idx) => (
+                            <td key={idx} className="p-3 text-center">
+                              {level === 'full' ? (
+                                <span
+                                  title="Akses Penuh (Baca & Mutasi)"
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                </span>
+                              ) : level === 'view' ? (
+                                <span
+                                  title="Hanya Lihat (Read-Only)"
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400"
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                </span>
+                              ) : (
+                                <span
+                                  title="Tidak Diizinkan"
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-muted text-muted-foreground/60"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </span>
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -584,7 +727,8 @@ export default function HelpDocsPage({ switchTab }) {
                     <Badge variant="secondary" className="mb-2">SOP Gudang — Tahap 1</Badge>
                     <h3 className="text-xl font-bold text-foreground">Inbound, GRN & Tag Encoding</h3>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {wizardButton('inbound-to-rack', 'Popup Panduan Alur Inbound')}
                     {jumpButton('penerimaan', 'Penerimaan')}
                     {jumpButton('rfid-tag', 'Tag & Encoding')}
                   </div>
@@ -593,7 +737,7 @@ export default function HelpDocsPage({ switchTab }) {
                   <li><strong className="text-foreground">Buat Master SKU (Stok Barang):</strong> Daftarkan SKU, nama produk, kategori (mendukung tambah kategori kustom), harga, dan batas minimum stok.</li>
                   <li><strong className="text-foreground">Catat Dokumen GRN (Penerimaan):</strong> Masukkan nomor PO/Ref, supplier, tanggal masuk, dan rincian SKU + jumlah unit diterima.</li>
                   <li><strong className="text-foreground">Verifikasi Fisik GRN:</strong> Klik <em>Verifikasi</em> dan konfirmasi jumlah hitung fisik per SKU agar GRN berstatus <code>SELESAI</code> dan siap di-tagging.</li>
-                  <li><strong className="text-foreground">Registrasi / Encoding Tag RFID:</strong> Di menu <em>Tag & Encoding</em>, pilih GRN terverifikasi (atau tujuan non-GRN <code>ASSET</code>/<code>SPECIAL</code> untuk Supervisor), lalu buat 1 tag atau batch hingga 100 tag sekaligus dengan status <code>ENCODED</code>.</li>
+                  <li><strong className="text-foreground">Registrasi / Encoding Tag RFID:</strong> Di menu <em>Tag & Encoding</em>, pilih GRN terverifikasi (atau tujuan non-GRN <code>ASSET</code>/<code>SPECIAL</code> untuk Supervisor), lalu buat 1 tag atau batch hingga 500 tag sekaligus dengan status <code>ENCODED</code> (terproteksi otomatis terhadap kuota penerimaan).</li>
                   <li><strong className="text-foreground">Koreksi Tag Rusak:</strong> Gunakan tombol <em>Tandai Rusak</em> (<code>DAMAGED</code>) atau <em>Ganti EPC</em> untuk mengganti label sebelum Putaway.</li>
                 </ol>
               </>
@@ -606,7 +750,10 @@ export default function HelpDocsPage({ switchTab }) {
                     <Badge variant="secondary" className="mb-2">SOP Gudang — Kemasan Karton</Badge>
                     <h3 className="text-xl font-bold text-foreground">Master Box (Karton) & Break-Pack 2 Tahap</h3>
                   </div>
-                  {jumpButton('master-box', 'Master Box')}
+                  <div className="flex flex-wrap gap-2">
+                    {wizardButton('masterbox-to-rack', 'Popup Panduan Master Box')}
+                    {jumpButton('master-box', 'Master Box')}
+                  </div>
                 </div>
                 <p className="text-muted-foreground">
                   Untuk barang berjumlah banyak, Anda tidak perlu menempel tag RFID satuan saat masuk gudang. Cukup tempel <strong>1 Master EPC</strong> pada kardus besar (<code>MASTER</code>) atau dus kecil (<code>INNER</code>):
@@ -631,7 +778,8 @@ export default function HelpDocsPage({ switchTab }) {
                     <Badge variant="secondary" className="mb-2">SOP Gudang — Tahap 2</Badge>
                     <h3 className="text-xl font-bold text-foreground">Penyimpanan Rak, Putaway & Konsistensi Stok</h3>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {wizardButton('inbound-to-rack', 'Popup Panduan Masuk → Rak')}
                     {jumpButton('penyimpanan', 'Penyimpanan Rak')}
                     {jumpButton('stok-rak', 'Stok per Rak')}
                   </div>
@@ -657,7 +805,8 @@ export default function HelpDocsPage({ switchTab }) {
                     <Badge variant="secondary" className="mb-2">SOP Gudang — Tahap 3</Badge>
                     <h3 className="text-xl font-bold text-foreground">Picking, Packing & Pengiriman Outbound</h3>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {wizardButton('outbound-b2b', 'Popup Panduan Outbound')}
                     {jumpButton('picking', 'Picking & Packing')}
                     {jumpButton('pengiriman', 'Pengiriman')}
                   </div>
@@ -678,7 +827,8 @@ export default function HelpDocsPage({ switchTab }) {
                     <Badge variant="secondary" className="mb-2">Kasir & Purnajual</Badge>
                     <h3 className="text-xl font-bold text-foreground">Kasir POS & Retur Barang</h3>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {wizardButton('pos-to-gate', 'Popup Panduan Kasir POS')}
                     {jumpButton('pos', 'Kasir POS')}
                     {jumpButton('retur', 'Retur POS')}
                   </div>
@@ -699,7 +849,8 @@ export default function HelpDocsPage({ switchTab }) {
                     <Badge variant="secondary" className="mb-2">Audit & Keamanan Fisik</Badge>
                     <h3 className="text-xl font-bold text-foreground">Opname Handheld & Portal Gate Security</h3>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {wizardButton('opname-security', 'Popup Panduan Opname & Gate')}
                     {jumpButton('rfid-opname', 'Opname Handheld')}
                     {jumpButton('gate-security', 'Keamanan & Pass')}
                   </div>

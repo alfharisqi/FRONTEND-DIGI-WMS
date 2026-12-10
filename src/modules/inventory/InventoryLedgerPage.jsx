@@ -24,6 +24,9 @@ export default function InventoryLedgerPage({
   const [selectedRackId, setSelectedRackId] = useState(null);
   const [editingRack, setEditingRack] = useState(null);
   const [deleteRackTarget, setDeleteRackTarget] = useState(null);
+  const [expandRackTarget, setExpandRackTarget] = useState(null);
+  const [expandAmount, setExpandAmount] = useState('100');
+  const [isExpandingRack, setIsExpandingRack] = useState(false);
   const [rackActionBusy, setRackActionBusy] = useState(false);
   const [isSavingRack, setIsSavingRack] = useState(false);
   const [rackForm, setRackForm] = useState({
@@ -41,6 +44,7 @@ export default function InventoryLedgerPage({
   const [pickingOrders, setPickingOrders] = useState([]);
   const [selectedPutawayEpcs, setSelectedPutawayEpcs] = useState([]);
   const [putawaySkuFilter, setPutawaySkuFilter] = useState('');
+  const [putawayMode, setPutawayMode] = useState('STAGING');
   const [isBulkPutaway, setIsBulkPutaway] = useState(false);
 
   // Riwayat pengiriman dimuat dari backend Outbound.
@@ -71,6 +75,17 @@ export default function InventoryLedgerPage({
     new Set(selectedShippingSources.flatMap((option) => option.epcs))
   );
   const shippingSource = selectedShippingSources[0] ?? null;
+
+  const formatPackUnit = (qty) => {
+    const n = Number(qty || 0);
+    if (n === 6) return '½ Lusin (6 unit)';
+    if (n === 12) return '1 Lusin (12 unit)';
+    if (n === 20) return '1 Kodi (20 unit)';
+    if (n === 24) return '2 Lusin (24 unit)';
+    if (n === 144) return '1 Gross (144 unit)';
+    if (n > 12 && n % 12 === 0) return `${n / 12} Lusin (${n} unit)`;
+    return `${n} unit`;
+  };
 
   const fetchInventoryData = async () => {
     try {
@@ -171,7 +186,43 @@ export default function InventoryLedgerPage({
     let lastError = '';
 
     try {
-      for (const epc of epcQueue) {
+      if (epcQueue.length > 1) {
+        const bulkRes = await fetch(`${API_BASE_URL}/inventory/putaway/bulk`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ epcs: epcQueue, location_code: targetLoc }),
+        });
+
+        if (bulkRes.status !== 404) {
+          const bulkJson = await bulkRes.json().catch(() => ({}));
+          if (bulkRes.ok && bulkJson.data) {
+            okCount = Number(bulkJson.data.ok_count || 0);
+            failCount = Number(bulkJson.data.fail_count || 0);
+            lastError = bulkJson.data.failed?.[0]?.reason || bulkJson.message || '';
+          } else {
+            okCount = Number(bulkJson.data?.ok_count || 0);
+            failCount = Number(bulkJson.data?.fail_count || epcQueue.length);
+            lastError = bulkJson.message || 'Gagal memproses Putaway massal.';
+          }
+        } else {
+          // Fallback ke endpoint satuan jika server belum memiliki /putaway/bulk
+          for (const epc of epcQueue) {
+            const res = await fetch(`${API_BASE_URL}/inventory/putaway`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ epc, location_code: targetLoc }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (res.ok) {
+              okCount += 1;
+            } else {
+              failCount += 1;
+              lastError = json.message || `Gagal putaway ${epc}`;
+            }
+          }
+        }
+      } else {
+        const epc = epcQueue[0];
         const res = await fetch(`${API_BASE_URL}/inventory/putaway`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -179,9 +230,9 @@ export default function InventoryLedgerPage({
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok) {
-          okCount += 1;
+          okCount = 1;
         } else {
-          failCount += 1;
+          failCount = 1;
           lastError = json.message || `Gagal putaway ${epc}`;
         }
       }
@@ -304,6 +355,28 @@ export default function InventoryLedgerPage({
       showNotification?.(err.message || 'Gagal menghapus rak.', 'error');
     } finally {
       setRackActionBusy(false);
+    }
+  };
+
+  const handleExpandRack = async (rack, addCapacityValue) => {
+    const amount = Math.trunc(Number(addCapacityValue));
+    if (!rack?.id || !Number.isFinite(amount) || amount <= 0 || isExpandingRack) return;
+    setIsExpandingRack(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/locations/${encodeURIComponent(rack.id)}/expand`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ add_capacity: amount }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.message || 'Gagal memperluas kapasitas rak.');
+      showNotification?.(json.message || `Kapasitas rak ${rack.code} diperluas +${amount} unit.`, 'success');
+      setExpandRackTarget(null);
+      await fetchInventoryData();
+    } catch (err) {
+      showNotification?.(err.message || 'Gagal memperluas kapasitas rak.', 'error');
+    } finally {
+      setIsExpandingRack(false);
     }
   };
 
@@ -795,10 +868,6 @@ export default function InventoryLedgerPage({
 
   const handleAddShipping = async (e) => {
     e.preventDefault();
-    if (selectedShippingSources.length === 0) {
-      showNotification?.('Pilih minimal satu sumber Picking & Packing terlebih dahulu.', 'error');
-      return;
-    }
 
     const epcs = shipForm.epcs
       .split(/[\n,;]+/)
@@ -807,12 +876,12 @@ export default function InventoryLedgerPage({
     const totalAmount = Number(shipForm.total_amount);
 
     if (!shipForm.resi.trim() || !shipForm.dest.trim() || epcs.length === 0) {
-      showNotification?.('Nomor resi, tujuan, dan minimal satu EPC wajib diisi.', 'error');
+      showNotification?.('Nomor resi, tujuan, dan minimal satu EPC / Master Box wajib diisi.', 'error');
       return;
     }
 
-    if (epcs.some(epc => !combinedShippingEpcs.includes(epc))) {
-      showNotification?.('Daftar EPC harus berasal dari sumber Pengiriman yang dipilih.', 'error');
+    if (selectedShippingSources.length > 0 && epcs.some(epc => !combinedShippingEpcs.includes(epc))) {
+      showNotification?.('Daftar EPC harus berasal dari sumber Picking & Packing yang dipilih.', 'error');
       return;
     }
 
@@ -824,6 +893,10 @@ export default function InventoryLedgerPage({
     setIsSavingShipping(true);
     try {
       const orderIds = selectedShippingSources.map((s) => s.source.order_id);
+      const sourcePayload =
+        selectedShippingSources.length > 0
+          ? { type: 'PICKING_ORANG1', order_ids: orderIds }
+          : { type: 'STOK_BEBAS' };
       const res = await fetch(`${API_BASE_URL}/outbound/shipments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -833,7 +906,7 @@ export default function InventoryLedgerPage({
           courier: shipForm.courier,
           epcs,
           total_amount: totalAmount,
-          source: { type: 'PICKING_ORANG1', order_ids: orderIds },
+          source: sourcePayload,
         }),
       });
 
@@ -1019,14 +1092,27 @@ export default function InventoryLedgerPage({
                     </div>
                   </div>
 
-                  <div className="pt-2.5 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
+                  <div className="pt-2.5 border-t border-border flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                     <span>
                       📦 <strong className="text-foreground">{Number(loc.box_count || 0)}</strong> Box · 🏷️{' '}
                       <strong className="text-foreground">{Number(loc.unit_items_count || 0)}</strong> Tag
                     </span>
-                    <span className="font-semibold text-primary group-hover:translate-x-0.5 transition-transform">
-                      Lihat Isi →
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandRackTarget(loc);
+                          setExpandAmount('100');
+                        }}
+                        className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+                      >
+                        + Expand
+                      </button>
+                      <span className="font-semibold text-primary group-hover:translate-x-0.5 transition-transform">
+                        Lihat Isi →
+                      </span>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -1085,7 +1171,18 @@ export default function InventoryLedgerPage({
                       {activeRack.name}
                     </h3>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={rackActionBusy || isExpandingRack}
+                      onClick={() => {
+                        setExpandRackTarget(activeRack);
+                        setExpandAmount('100');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
+                    >
+                      + Expand Rak
+                    </button>
                     <button
                       type="button"
                       disabled={rackActionBusy}
@@ -1537,23 +1634,139 @@ export default function InventoryLedgerPage({
           </div>
         )}
 
+        {expandRackTarget && (
+          <div
+            onClick={() => !isExpandingRack && setExpandRackTarget(null)}
+            className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-card text-card-foreground border border-border w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold text-foreground">
+                    Expand Kapasitas Rak · {expandRackTarget.code}
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {expandRackTarget.name} (Zona {expandRackTarget.zone_code})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isExpandingRack}
+                  onClick={() => setExpandRackTarget(null)}
+                  className="text-muted-foreground hover:text-foreground text-xl"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-border bg-muted/40 p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Terisi Saat Ini:</span>
+                  <strong className="font-mono text-foreground">{Number(expandRackTarget.current_items_count || 0)} unit</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Kapasitas Sekarang:</span>
+                  <strong className="font-mono text-foreground">{Number(expandRackTarget.max_capacity || 0)} unit</strong>
+                </div>
+                <div className="flex justify-between pt-1 border-t border-border">
+                  <span className="text-muted-foreground">Kapasitas Setelah Expand:</span>
+                  <strong className="font-mono text-blue-600">
+                    {Number(expandRackTarget.max_capacity || 0) + Math.max(0, Math.trunc(Number(expandAmount) || 0))} unit
+                  </strong>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-muted-foreground">
+                  Tambah Kapasitas (Unit)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[50, 100, 250, 500].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setExpandAmount(String(preset))}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                        Number(expandAmount) === preset
+                          ? 'border-blue-500 bg-blue-50 text-blue-700'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      +{preset}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={1}
+                  max={50000}
+                  value={expandAmount}
+                  onChange={(e) => setExpandAmount(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-mono"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isExpandingRack}
+                  onClick={() => setExpandRackTarget(null)}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isExpandingRack || !(Number(expandAmount) > 0)}
+                  onClick={() => handleExpandRack(expandRackTarget, expandAmount)}
+                >
+                  {isExpandingRack ? 'Memperluas...' : `Simpan Expand (+${Math.trunc(Number(expandAmount) || 0)})`}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Form Putaway / Pindah Lokasi Rak (Mendukung Tag Satuan & Box Massal) */}
         <Card className="p-6 space-y-4">
           {(() => {
+            const stagingTagsCount = allTags.filter(
+              (t) => String(t.status || '').toUpperCase() === 'ENCODED'
+            ).length;
+            const stagingBoxesCount = allBoxes.filter(
+              (b) => String(b.status || '').toUpperCase() === 'SEALED'
+            ).length;
+            const inRackTagsCount = allTags.filter(
+              (t) => String(t.status || '').toUpperCase() === 'IN_STOCK'
+            ).length;
+            const inRackBoxesCount = allBoxes.filter(
+              (b) => String(b.status || '').toUpperCase() === 'IN_RACK'
+            ).length;
+
+            const isTransferMode = putawayMode === 'TRANSFER';
             const readyPutawayTags = allTags
-              .filter((t) => String(t.status || '').toUpperCase() === 'ENCODED')
+              .filter((t) =>
+                String(t.status || '').toUpperCase() === (isTransferMode ? 'IN_STOCK' : 'ENCODED')
+              )
               .map((t) => ({
                 key: t.id || t.epc,
                 code: t.epc,
                 sku: t.sku || 'TANPA_SKU',
-                productName: t.product_name || 'Tag ENCODED',
+                productName: t.product_name || (isTransferMode ? 'Tag IN_STOCK' : 'Tag ENCODED'),
                 isBox: false,
                 label: t.epc,
-                sublabel: `${t.sku || ''} ${t.product_name || 'Tag ENCODED'}`.trim(),
-                badge: 'TAG',
+                sublabel: `${t.sku || ''} ${t.product_name || ''}${
+                  isTransferMode && t.rack_name ? ` · ${t.rack_name}` : ''
+                }`.trim(),
+                badge: isTransferMode ? 'TAG (DI RAK)' : 'TAG',
               }));
             const readyPutawayBoxes = allBoxes
-              .filter((b) => ['SEALED', 'IN_RACK'].includes(String(b.status || '').toUpperCase()))
+              .filter((b) =>
+                String(b.status || '').toUpperCase() === (isTransferMode ? 'IN_RACK' : 'SEALED')
+              )
               .map((b) => ({
                 key: b.id || b.box_code,
                 code: b.master_epc || b.box_code,
@@ -1561,7 +1774,9 @@ export default function InventoryLedgerPage({
                 productName: b.product_name || b.sku || 'Box',
                 isBox: true,
                 label: `${b.box_code} (${b.product_name || b.sku})`,
-                sublabel: `EPC: ${b.master_epc} · ${b.qty_per_box} unit · ${b.location_code ? `Rak ${b.location_code}` : 'Staging INB01'}`,
+                sublabel: `EPC: ${b.master_epc} · ${b.qty_per_box} unit · ${
+                  b.location_code ? `Rak ${b.location_code}` : 'Staging INB01'
+                }`,
                 badge: b.box_level === 'MASTER' ? 'MASTER BOX' : 'INNER BOX',
               }));
             const allPutawayCandidates = [...readyPutawayBoxes, ...readyPutawayTags];
@@ -1579,21 +1794,57 @@ export default function InventoryLedgerPage({
 
             return (
               <>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-base">
-                      Putaway & Transfer Tag RFID / Box Antar-Rak (Satuan / Massal)
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Centang Box (Master/Inner Box) atau Tag RFID dari Staging Inbound (INB01) maupun pindah rak untuk ditempatkan ke Rak Penyimpanan Utama.
-                    </p>
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-base">
+                        Putaway & Transfer Tag RFID / Box Antar-Rak (Satuan / Massal)
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {isTransferMode
+                          ? 'Pilih Box (IN_RACK) atau Tag RFID (IN_STOCK) yang sudah berada di rak untuk dipindahkan ke rak lain.'
+                          : 'Centang Box (SEALED) atau Tag RFID (ENCODED) dari Staging Inbound (INB01) untuk ditempatkan ke Rak Penyimpanan.'}
+                      </p>
+                    </div>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPutawayMode('STAGING');
+                          setSelectedPutawayEpcs([]);
+                          setPutawaySkuFilter('');
+                        }}
+                        className={`px-3 py-1.5 rounded-md font-semibold transition ${
+                          !isTransferMode
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Siap Putaway · Staging ({stagingBoxesCount + stagingTagsCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPutawayMode('TRANSFER');
+                          setSelectedPutawayEpcs([]);
+                          setPutawaySkuFilter('');
+                        }}
+                        className={`px-3 py-1.5 rounded-md font-semibold transition ${
+                          isTransferMode
+                            ? 'bg-white text-blue-700 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Transfer Antar-Rak ({inRackBoxesCount + inRackTagsCount})
+                      </button>
+                    </div>
                   </div>
                   {allPutawayCandidates.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs shrink-0 max-w-full">
                       <select
                         value={putawaySkuFilter}
                         onChange={(e) => setPutawaySkuFilter(e.target.value)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium text-xs"
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium text-xs max-w-[220px] sm:max-w-[260px] truncate"
                       >
                         <option value="">Semua SKU ({allPutawayCandidates.length})</option>
                         {skuOptions.map((opt) => (
@@ -1646,7 +1897,7 @@ export default function InventoryLedgerPage({
                   )}
                 </div>
 
-                {filteredCandidates.length > 0 && (
+                {filteredCandidates.length > 0 ? (
                   <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl p-2.5 bg-slate-50 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                     {filteredCandidates.map((item) => {
                       const checked = selectedPutawayEpcs.includes(item.code);
@@ -1690,8 +1941,63 @@ export default function InventoryLedgerPage({
                       );
                     })}
                   </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-3 text-xs text-slate-500 text-center">
+                    {isTransferMode
+                      ? 'Belum ada Box atau Tag RFID yang tersimpan di rak untuk dipindahkan.'
+                      : 'Semua Tag RFID & Master Box dari Staging sudah masuk ke rak.'}
+                  </div>
                 )}
               </>
+            );
+          })()}
+
+          {(() => {
+            const selectedTargetRack = rackLocations.find((l) => l.code === targetLoc);
+            if (!selectedTargetRack) return null;
+            const boxUnitsMap = new Map(
+              allBoxes.map((b) => [String(b.master_epc || b.box_code).toUpperCase(), Number(b.qty_per_box || 1)])
+            );
+            const selectedCodes = [
+              ...selectedPutawayEpcs,
+              ...epcCode.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean),
+            ];
+            const uniqueSelected = Array.from(new Set(selectedCodes.map((c) => c.toUpperCase())));
+            const neededUnits = uniqueSelected.reduce((sum, code) => sum + (boxUnitsMap.get(code) ?? 1), 0);
+            const occupied = Number(selectedTargetRack.current_items_count || 0);
+            const maxCap = Number(selectedTargetRack.max_capacity || 0);
+            const remaining = Math.max(0, maxCap - occupied);
+            if (maxCap <= 0 || (neededUnits > 0 && neededUnits <= remaining) || (neededUnits === 0 && remaining > 0)) {
+              return null;
+            }
+            return (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  ⚠️ Kapasitas rak <strong>{selectedTargetRack.code}</strong> tersisa{' '}
+                  <strong>{remaining}</strong>/{maxCap} unit
+                  {neededUnits > 0 ? ` (dipilih ${neededUnits} unit).` : ' (Penuh).'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isExpandingRack}
+                    onClick={() => handleExpandRack(selectedTargetRack, 100)}
+                    className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 font-semibold transition"
+                  >
+                    Expand +100
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandRackTarget(selectedTargetRack);
+                      setExpandAmount(String(Math.max(50, neededUnits - remaining)));
+                    }}
+                    className="rounded-lg border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 px-2.5 py-1 font-semibold transition"
+                  >
+                    Custom Expand
+                  </button>
+                </div>
+              </div>
             );
           })()}
 
@@ -1886,6 +2192,46 @@ export default function InventoryLedgerPage({
       },
       { accessorKey: 'courier', header: 'Kurir' },
       {
+        id: 'cargo_summary',
+        header: 'Muatan (Box & Unit)',
+        accessorFn: (row) => {
+          const items = Array.isArray(row.items) ? row.items : [];
+          return items.length > 0
+            ? items.reduce((s, it) => s + Math.max(1, Number(it.qty || 1)), 0)
+            : Number(row.totalItems || 0);
+        },
+        cell: ({ row }) => {
+          const items = Array.isArray(row.original.items) ? row.original.items : [];
+          const boxItems = items.filter((it) => Boolean(it.box_code));
+          const totalUnits =
+            items.length > 0
+              ? items.reduce((s, it) => s + Math.max(1, Number(it.qty || 1)), 0)
+              : Number(row.original.totalItems || 0);
+          const boxPreview = boxItems
+            .map((b) => `${b.box_code} (${b.qty || 1}u)`)
+            .join(', ');
+          return (
+            <div className="max-w-[220px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {boxItems.length > 0 && (
+                  <Badge variant="default" className="text-[10px]">
+                    {boxItems.length} Box
+                  </Badge>
+                )}
+                <span className="font-semibold text-xs text-foreground">
+                  {formatPackUnit(totalUnits)}
+                </span>
+              </div>
+              {boxItems.length > 0 && (
+                <p title={boxPreview} className="text-[11px] font-mono text-muted-foreground truncate mt-0.5">
+                  {boxPreview}
+                </p>
+              )}
+            </div>
+          );
+        },
+      },
+      {
         id: 'createdAt',
         header: 'Tanggal Kirim',
         accessorFn: (row) => (row.createdAt ? new Date(row.createdAt).getTime() : 0),
@@ -1990,10 +2336,12 @@ export default function InventoryLedgerPage({
                 <div className="block p-3 bg-slate-50 border border-slate-200 rounded-xl">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[11px] font-semibold text-slate-600 uppercase">
-                      Sumber Picking &amp; Packing (Bisa Pilih Lebih dari 1)
+                      Sumber Picking &amp; Packing (Opsional — kosongkan untuk kirim Master Box / Stok Rak langsung)
                     </span>
                     <span className="text-[11px] font-semibold text-blue-700">
-                      {selectedShippingSources.length} dipilih · {combinedShippingEpcs.length} unit
+                      {selectedShippingSources.length > 0
+                        ? `${selectedShippingSources.length} order · ${combinedShippingEpcs.length} unit`
+                        : 'Mode Stok Rak & Master Box'}
                     </span>
                   </div>
                   {shippingSources.length === 0 ? (
@@ -2058,13 +2406,28 @@ export default function InventoryLedgerPage({
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="outbound-resi" className="block text-xs font-semibold text-slate-600 uppercase mb-1">
-                      No. Resi / Surat Jalan
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor="outbound-resi" className="block text-xs font-semibold text-slate-600 uppercase">
+                        No. Resi / Surat Jalan
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShipForm((prev) => ({
+                            ...prev,
+                            resi: `RESI-OUT-${Date.now().toString().slice(-6)}`,
+                          }))
+                        }
+                        className="text-[11px] font-semibold text-blue-600 hover:underline"
+                      >
+                        Auto Resi
+                      </button>
+                    </div>
                     <input
                       id="outbound-resi"
                       type="text"
                       required
+                      placeholder="RESI-OUT-001"
                       value={shipForm.resi}
                       onChange={(e) => setShipForm({ ...shipForm, resi: e.target.value })}
                       className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
@@ -2103,34 +2466,61 @@ export default function InventoryLedgerPage({
                 <div>
                   {(() => {
                     const tagsByEpc = new Map(allTags.map(tag => [tag.epc, tag]));
-                    const shippableTags = shippingSource?.source.type === 'STOK_BEBAS'
+                    const useDirectRackMode = selectedShippingSources.length === 0;
+                    const shippableTags = useDirectRackMode
                       ? [
                           ...allBoxes
                             .filter(b => b.status === 'IN_RACK')
                             .map(b => ({
                               id: b.id,
                               epc: b.master_epc,
-                              displayCode: `${b.box_code} (${b.product_name || b.sku} · ${b.qty_per_box}u)`,
-                              status: 'BOX IN_RACK',
+                              displayCode: `${b.box_code} · ${b.product_name || b.sku} · ${formatPackUnit(b.qty_per_box)}`,
+                              status: b.box_level === 'MASTER' ? 'MASTER BOX' : 'INNER BOX',
                               isBox: true,
+                              qty: Number(b.qty_per_box || 1),
                             })),
                           ...allTags
                             .filter(tag => tag.status === 'IN_STOCK')
                             .map(tag => ({
                               ...tag,
                               displayCode: `${tag.epc}${tag.product_name ? ` (${tag.product_name})` : ''}`,
+                              qty: 1,
                             })),
                         ]
-                      : (shippingSource?.epcs ?? []).map(epc => tagsByEpc.get(epc) ?? { epc });
+                      : combinedShippingEpcs.map(epc => ({
+                          ...(tagsByEpc.get(epc) ?? { epc }),
+                          qty: 1,
+                        }));
                     const currentEpcs = shipForm.epcs
                       .split(/[\n,;]+/)
                       .map((s) => s.trim())
                       .filter(Boolean);
+                    const boxByKey = new Map(
+                      allBoxes
+                        .filter(b => b.status === 'IN_RACK')
+                        .flatMap(b => [
+                          [String(b.master_epc || '').toUpperCase(), b],
+                          [String(b.box_code || '').toUpperCase(), b],
+                        ])
+                    );
+                    let selectedBoxCount = 0;
+                    let selectedBoxUnits = 0;
+                    let selectedSingleUnits = 0;
+                    currentEpcs.forEach((token) => {
+                      const matchedBox = boxByKey.get(token.toUpperCase());
+                      if (matchedBox) {
+                        selectedBoxCount += 1;
+                        selectedBoxUnits += Number(matchedBox.qty_per_box || 1);
+                      } else {
+                        selectedSingleUnits += 1;
+                      }
+                    });
+                    const totalSelectedUnits = selectedBoxUnits + selectedSingleUnits;
                     return (
                       <>
                         <div className="flex items-center justify-between mb-1">
                           <label className="block text-xs font-semibold text-slate-600 uppercase">
-                            Pilih EPC Barang Massal ({shippableTags.length} tersedia)
+                            Pilih Master Box &amp; EPC Barang ({shippableTags.length} tersedia)
                           </label>
                           {shippableTags.length > 0 && (
                             <div className="flex items-center gap-2 text-[11px]">
@@ -2185,7 +2575,9 @@ export default function InventoryLedgerPage({
                                   </div>
                                   <span
                                     className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
-                                      isAuthOut
+                                      t.isBox
+                                        ? 'bg-blue-100 text-blue-700'
+                                        : isAuthOut
                                         ? 'bg-emerald-100 text-emerald-700'
                                         : 'bg-slate-200 text-slate-700'
                                     }`}
@@ -2197,6 +2589,21 @@ export default function InventoryLedgerPage({
                             })}
                           </div>
                         )}
+                        {currentEpcs.length > 0 && (
+                          <div className="mb-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] text-blue-900 flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              Muatan terpilih:{' '}
+                              {selectedBoxCount > 0 && (
+                                <strong>{selectedBoxCount} Box ({formatPackUnit(selectedBoxUnits)})</strong>
+                              )}
+                              {selectedBoxCount > 0 && selectedSingleUnits > 0 && ' + '}
+                              {selectedSingleUnits > 0 && <strong>{selectedSingleUnits} Tag Satuan</strong>}
+                            </span>
+                            <span className="font-bold">
+                              Total: {formatPackUnit(totalSelectedUnits)}
+                            </span>
+                          </div>
+                        )}
                       </>
                     );
                   })()}
@@ -2204,10 +2611,10 @@ export default function InventoryLedgerPage({
                     required
                     rows={3}
                     aria-label="EPC Pengiriman"
-                    disabled={!shippingSource || isSavingShipping}
+                    disabled={isSavingShipping}
                     value={shipForm.epcs}
                     onChange={(e) => setShipForm({ ...shipForm, epcs: e.target.value })}
-                    placeholder="Atau paste banyak EPC (pisahkan baris baru atau koma)..."
+                    placeholder="Atau paste EPC / Kode Box (MBOX-...) pisahkan baris baru atau koma..."
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono"
                   />
                 </div>
@@ -2240,7 +2647,7 @@ export default function InventoryLedgerPage({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSavingShipping || !shippingSource}
+                    disabled={isSavingShipping}
                     className="px-5 py-2 bg-blue-600 text-white hover:bg-blue-700 rounded-xl text-sm font-medium shadow-md disabled:opacity-60"
                   >
                     {isSavingShipping ? 'Menyimpan...' : 'Terbitkan & Simpan'}
@@ -2293,9 +2700,9 @@ export default function InventoryLedgerPage({
       accessorKey: 'product_name',
       header: 'Produk / SKU',
       cell: ({ row }) => (
-        <div>
+        <div className="max-w-[200px] sm:max-w-[260px]">
           <div className="font-mono font-semibold">{row.original.sku || '-'}</div>
-          <div className="text-[11px] text-muted-foreground">
+          <div title={row.original.product_name || ''} className="text-[11px] text-muted-foreground truncate">
             {row.original.product_name || '-'}
           </div>
         </div>

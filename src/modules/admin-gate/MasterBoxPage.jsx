@@ -19,6 +19,25 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label } from '@/components/ui/input';
 
+const PACK_PRESETS = [
+  { label: '½ Lusin (6)', qty: 6 },
+  { label: '1 Lusin (12)', qty: 12 },
+  { label: '1 Kodi (20)', qty: 20 },
+  { label: '2 Lusin (24)', qty: 24 },
+  { label: '1 Gross (144)', qty: 144 },
+];
+
+function formatPackLabel(qty) {
+  const n = Number(qty || 0);
+  if (n === 6) return '½ Lusin (6 Pcs)';
+  if (n === 12) return '1 Lusin (12 Pcs)';
+  if (n === 20) return '1 Kodi (20 Pcs)';
+  if (n === 24) return '2 Lusin (24 Pcs)';
+  if (n === 144) return '1 Gross (144 Pcs)';
+  if (n > 12 && n % 12 === 0) return `${n / 12} Lusin (${n} Pcs)`;
+  return `${n} Pcs`;
+}
+
 export default function MasterBoxPage({ showNotification, lastEvent }) {
   const [boxes, setBoxes] = useState([]);
   const [summary, setSummary] = useState({
@@ -31,6 +50,7 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
     total_units_in_active_boxes: 0,
   });
   const [products, setProducts] = useState([]);
+  const [grns, setGrns] = useState([]);
   const [racks, setRacks] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -38,6 +58,9 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({
+    source_mode: 'GRN',
+    grn_id: '',
+    grn_line_id: '',
     box_level: 'MASTER',
     product_id: '',
     inner_box_count: 25,
@@ -60,21 +83,24 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
   const fetchAll = async () => {
     setLoading(true);
     try {
-      const [boxRes, prodRes, locRes] = await Promise.all([
+      const [boxRes, prodRes, locRes, grnRes] = await Promise.all([
         fetch(`${API_BASE_URL}/boxes`),
         fetch(`${API_BASE_URL}/products`),
         fetch(`${API_BASE_URL}/locations`),
+        fetch(`${API_BASE_URL}/inbound/grn`).catch(() => null),
       ]);
-      const [boxJson, prodJson, locJson] = await Promise.all([
+      const [boxJson, prodJson, locJson, grnJson] = await Promise.all([
         boxRes.json(),
         prodRes.json(),
         locRes.json(),
+        grnRes && grnRes.ok ? grnRes.json().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
       ]);
 
       setBoxes(Array.isArray(boxJson.data) ? boxJson.data : []);
       if (boxJson.summary) setSummary(boxJson.summary);
 
       setProducts(Array.isArray(prodJson.data) ? prodJson.data : []);
+      setGrns(Array.isArray(grnJson?.data) ? grnJson.data : []);
 
       const locList = Array.isArray(locJson.data) ? locJson.data : [];
       const rackOnly = locList.filter((l) => l.location_type === 'RACK');
@@ -96,12 +122,20 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
 
   const handleCreateBox = async (e) => {
     e.preventDefault();
+    if (form.source_mode === 'GRN' && (!form.grn_id || !form.grn_line_id)) {
+      showNotification?.('Pilih dokumen GRN terverifikasi dan baris SKU-nya terlebih dahulu.', 'error');
+      return;
+    }
     if (!form.product_id) {
       showNotification?.('Silakan pilih produk terlebih dahulu.', 'error');
       return;
     }
     setCreating(true);
     try {
+      const grnLinkPayload =
+        form.source_mode === 'GRN'
+          ? { grn_id: form.grn_id, grn_line_id: form.grn_line_id }
+          : {};
       const payload =
         form.box_level === 'MASTER'
           ? {
@@ -112,6 +146,7 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
               location_code: form.location_code,
               master_epc: form.master_epc.trim() || undefined,
               notes: form.notes.trim() || undefined,
+              ...grnLinkPayload,
             }
           : {
               box_level: 'INNER',
@@ -120,6 +155,7 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
               location_code: form.location_code,
               master_epc: form.master_epc.trim() || undefined,
               notes: form.notes.trim() || undefined,
+              ...grnLinkPayload,
             };
 
       const res = await fetch(`${API_BASE_URL}/boxes`, {
@@ -132,6 +168,9 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
       showNotification?.(json.message, 'success');
       setShowCreateModal(false);
       setForm({
+        source_mode: eligibleGrns.length > 0 ? 'GRN' : 'FREE',
+        grn_id: '',
+        grn_line_id: '',
         box_level: 'MASTER',
         product_id: '',
         inner_box_count: 25,
@@ -236,6 +275,11 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
               <p className="font-mono text-[10px] text-muted-foreground mt-0.5">
                 {b.master_epc}
               </p>
+              {b.grn_po_number && (
+                <p className="text-[10px] font-medium text-blue-600 dark:text-blue-400">
+                  GRN: <span className="font-mono">{b.grn_po_number}</span>
+                </p>
+              )}
               {b.parent_box_code && (
                 <p className="text-[10px] text-muted-foreground">
                   Induk: <span className="font-mono">{b.parent_box_code}</span>
@@ -249,8 +293,8 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
         accessorKey: 'product_name',
         header: 'Produk / SKU',
         cell: ({ row }) => (
-          <div>
-            <p className="font-medium text-foreground">{row.original.product_name}</p>
+          <div className="max-w-[200px] sm:max-w-[260px]">
+            <p title={row.original.product_name || ''} className="font-medium text-foreground truncate">{row.original.product_name}</p>
             <p className="font-mono text-[11px] text-muted-foreground">
               {row.original.sku}
             </p>
@@ -266,15 +310,15 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
           return b.box_level === 'MASTER' && Number(b.inner_box_count) > 0 ? (
             <div>
               <span className="font-semibold text-foreground">
-                {b.inner_box_count} Inner Box × {b.qty_per_inner} Pcs
+                {b.inner_box_count} Inner Box × {formatPackLabel(b.qty_per_inner)}
               </span>
               <span className="block text-[11px] text-muted-foreground">
-                Total {b.qty_per_box} unit
+                Total {formatPackLabel(b.qty_per_box)}
               </span>
             </div>
           ) : (
             <span className="font-semibold text-foreground">
-              {b.qty_per_box} Pcs
+              {formatPackLabel(b.qty_per_box)}
             </span>
           );
         },
@@ -386,10 +430,41 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
     [racks, unpackingId]
   );
 
+  const eligibleGrns = useMemo(
+    () =>
+      grns.filter(
+        (g) =>
+          g.status === 'SELESAI' &&
+          g.has_sku_lines &&
+          Array.isArray(g.lines) &&
+          g.lines.some((l) => Number(l.tagged_qty || 0) < Number(l.received_qty || 0))
+      ),
+    [grns]
+  );
+
+  const selectedGrn = useMemo(
+    () => grns.find((g) => String(g.id) === String(form.grn_id)),
+    [grns, form.grn_id]
+  );
+
+  const selectedGrnLine = useMemo(
+    () => selectedGrn?.lines?.find((l) => String(l.id) === String(form.grn_line_id)),
+    [selectedGrn, form.grn_line_id]
+  );
+
+  const remainingGrnLineQty = selectedGrnLine
+    ? Math.max(0, Number(selectedGrnLine.received_qty || 0) - Number(selectedGrnLine.tagged_qty || 0))
+    : null;
+
   const previewTotalUnits =
     form.box_level === 'MASTER'
       ? Number(form.inner_box_count || 0) * Number(form.qty_per_inner || 0)
       : Number(form.qty_per_box || 0);
+
+  const exceedsGrnQuota =
+    form.source_mode === 'GRN' &&
+    remainingGrnLineQty !== null &&
+    previewTotalUnits > remainingGrnLineQty;
 
   return (
     <div className="space-y-6">
@@ -412,7 +487,16 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
           <Button
             type="button"
             size="sm"
-            onClick={() => setShowCreateModal(true)}
+            onClick={() => {
+              setForm((prev) => ({
+                ...prev,
+                source_mode: eligibleGrns.length > 0 ? 'GRN' : 'FREE',
+                grn_id: '',
+                grn_line_id: '',
+                product_id: '',
+              }));
+              setShowCreateModal(true);
+            }}
           >
             <PackagePlus className="h-4 w-4" />
             Terima Box / Karton
@@ -520,7 +604,7 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
           onClick={() => setShowCreateModal(false)}
         >
           <div
-            className="w-full max-w-lg rounded-xl border bg-card text-card-foreground p-6 shadow-2xl"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border bg-card text-card-foreground p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between mb-4">
@@ -543,6 +627,168 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
             </div>
 
             <form onSubmit={handleCreateBox} className="space-y-4">
+              {/* Toggle Sumber Penerimaan: GRN Terverifikasi vs Stok Bebas */}
+              <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                <Label className="text-xs uppercase text-muted-foreground">
+                  Sumber Penerimaan Box
+                </Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({ ...form, source_mode: 'GRN', product_id: '' })
+                    }
+                    className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
+                      form.source_mode === 'GRN'
+                        ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Dari Penerimaan (GRN)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        source_mode: 'FREE',
+                        grn_id: '',
+                        grn_line_id: '',
+                      })
+                    }
+                    className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
+                      form.source_mode === 'FREE'
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Stok Bebas (Non-GRN)
+                  </button>
+                </div>
+
+                {form.source_mode === 'GRN' && (
+                  <div className="space-y-2.5 pt-1">
+                    {eligibleGrns.length === 0 ? (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                        Belum ada dokumen GRN berstatus <b>SELESAI</b> yang masih memiliki sisa kuota. Anda bisa verifikasi GRN dulu atau pilih <b>Stok Bebas (Non-GRN)</b>.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Dokumen GRN Terverifikasi</Label>
+                          <select
+                            required
+                            value={form.grn_id}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                grn_id: e.target.value,
+                                grn_line_id: '',
+                                product_id: '',
+                              })
+                            }
+                            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm"
+                          >
+                            <option value="">-- Pilih Dokumen GRN --</option>
+                            {eligibleGrns.map((g) => (
+                              <option key={g.id} value={g.id}>
+                                {g.po_number} — {g.supplier_name} (
+                                {g.tagging_progress?.tagged ?? 0}/{g.tagging_progress?.total ?? g.total_qty} unit)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {selectedGrn && (
+                          <div className="space-y-1">
+                            <Label className="text-xs">Baris SKU pada GRN</Label>
+                            <select
+                              required
+                              value={form.grn_line_id}
+                              onChange={(e) => {
+                                const nextLineId = e.target.value;
+                                const line = selectedGrn.lines?.find(
+                                  (l) => String(l.id) === String(nextLineId)
+                                );
+                                if (!line) {
+                                  setForm({ ...form, grn_line_id: '', product_id: '' });
+                                  return;
+                                }
+                                const rem = Math.max(
+                                  1,
+                                  Number(line.received_qty || 0) - Number(line.tagged_qty || 0)
+                                );
+                                const plannedPerBox = Math.max(1, Number(line.qty_per_box || 1));
+                                const plannedBoxes = Number(line.box_count || 0);
+                                const plannedInner = Number(line.inner_box_count || 0);
+                                const isMasterLine = line.box_level === 'MASTER' || plannedInner > 0;
+                                const isInnerLine = !isMasterLine && plannedBoxes > 0;
+                                setForm((prev) => {
+                                  if (isMasterLine) {
+                                    const targetInner = Math.max(1, plannedInner || 1);
+                                    const fittedPerInner = Math.min(plannedPerBox, rem);
+                                    const fittedInnerCount = Math.max(
+                                      1,
+                                      Math.min(targetInner, Math.floor(rem / fittedPerInner) || 1)
+                                    );
+                                    return {
+                                      ...prev,
+                                      grn_line_id: nextLineId,
+                                      product_id: String(line.product_id),
+                                      box_level: 'MASTER',
+                                      inner_box_count: fittedInnerCount,
+                                      qty_per_inner: fittedPerInner,
+                                      qty_per_box: Math.min(fittedInnerCount * fittedPerInner, rem),
+                                    };
+                                  }
+                                  if (isInnerLine) {
+                                    return {
+                                      ...prev,
+                                      grn_line_id: nextLineId,
+                                      product_id: String(line.product_id),
+                                      box_level: 'INNER',
+                                      qty_per_box: Math.min(plannedPerBox, rem),
+                                      qty_per_inner: Math.min(plannedPerBox, rem),
+                                    };
+                                  }
+                                  return {
+                                    ...prev,
+                                    grn_line_id: nextLineId,
+                                    product_id: String(line.product_id),
+                                    qty_per_box: Math.min(Number(prev.qty_per_box) || 10, rem),
+                                  };
+                                });
+                              }}
+                              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm"
+                            >
+                              <option value="">-- Pilih Baris SKU --</option>
+                              {(selectedGrn.lines || []).map((l) => {
+                                const rem = Math.max(
+                                  0,
+                                  Number(l.received_qty || 0) - Number(l.tagged_qty || 0)
+                                );
+                                const planLabel =
+                                  Number(l.box_count) > 0
+                                    ? l.box_level === 'MASTER' || Number(l.inner_box_count) > 0
+                                      ? ` · Rencana ${l.box_count} Karton (${l.inner_box_count || 1} Inner × ${l.qty_per_box} Pcs)`
+                                      : ` · Rencana ${l.box_count} Inner Box × ${l.qty_per_box} Pcs`
+                                    : '';
+                                return (
+                                  <option key={l.id} value={l.id} disabled={rem <= 0}>
+                                    {l.sku} — {l.product_name} (Sisa {rem}/{l.received_qty} unit
+                                    {planLabel})
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Toggle Level Kemasan */}
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -586,11 +832,16 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
                 <Label>Produk / SKU</Label>
                 <select
                   required
+                  disabled={form.source_mode === 'GRN'}
                   value={form.product_id}
                   onChange={(e) => setForm({ ...form, product_id: e.target.value })}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-70"
                 >
-                  <option value="">-- Pilih Produk --</option>
+                  <option value="">
+                    {form.source_mode === 'GRN'
+                      ? '-- Otomatis terisi dari baris GRN --'
+                      : '-- Pilih Produk --'}
+                  </option>
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.sku} — {p.name}
@@ -629,16 +880,33 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
                       />
                     </div>
                   </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-muted-foreground mr-1">Preset isi inner:</span>
+                    {PACK_PRESETS.map((p) => (
+                      <button
+                        key={p.qty}
+                        type="button"
+                        onClick={() => setForm({ ...form, qty_per_inner: p.qty })}
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                          Number(form.qty_per_inner) === p.qty
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
                   <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
                     Total isi karton:{' '}
                     <strong className="text-foreground">
-                      {previewTotalUnits.toLocaleString('id-ID')} Pcs
+                      {formatPackLabel(previewTotalUnits)}
                     </strong>{' '}
-                    ({form.inner_box_count || 0} Inner Box × {form.qty_per_inner || 0} Pcs)
+                    ({form.inner_box_count || 0} Inner Box × {formatPackLabel(form.qty_per_inner || 0)})
                   </div>
                 </div>
               ) : (
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label>Isi per Inner Box (Pcs)</Label>
                   <Input
                     type="number"
@@ -648,6 +916,26 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
                     value={form.qty_per_box}
                     onChange={(e) => setForm({ ...form, qty_per_box: e.target.value })}
                   />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-muted-foreground mr-1">Preset isi box:</span>
+                    {PACK_PRESETS.map((p) => (
+                      <button
+                        key={p.qty}
+                        type="button"
+                        onClick={() => setForm({ ...form, qty_per_box: p.qty })}
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                          Number(form.qty_per_box) === p.qty
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Setara: <strong className="text-foreground">{formatPackLabel(previewTotalUnits)}</strong>
+                  </p>
                 </div>
               )}
 
@@ -691,6 +979,12 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
                 />
               </div>
 
+              {exceedsGrnQuota && (
+                <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  Jumlah isi box (<b>{previewTotalUnits} unit</b>) melebihi sisa kuota baris GRN yang dipilih (<b>{remainingGrnLineQty} unit</b>). Kurangi jumlah isi atau inner box.
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 border-t pt-4">
                 <Button
                   type="button"
@@ -699,7 +993,7 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
                 >
                   Batal
                 </Button>
-                <Button type="submit" disabled={creating}>
+                <Button type="submit" disabled={creating || exceedsGrnQuota}>
                   {creating ? 'Menyimpan...' : 'Simpan Box'}
                 </Button>
               </div>
@@ -774,7 +1068,7 @@ export default function MasterBoxPage({ showNotification, lastEvent }) {
           onClick={() => setUnpackedResult(null)}
         >
           <div
-            className="w-full max-w-lg rounded-xl border bg-card text-card-foreground p-6 shadow-2xl"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border bg-card text-card-foreground p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between mb-3">

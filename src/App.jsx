@@ -30,11 +30,13 @@ import {
   BookOpen,
   FlaskConical,
   Briefcase,
+  Play,
 } from 'lucide-react';
 import { toast as sonnerToast } from 'sonner';
 import { createMqttSubscription } from './config/mqttClient';
 import { API_BASE_URL } from './config/api';
 import { tokenStorageKey, userStorageKey } from './config/authSession';
+import { getEffectivePermissions, getTabAccess } from './config/permissions';
 import LoginPage from './modules/admin-gate/LoginPage';
 import { inboundRequest, newSku } from './modules/inbound/api';
 
@@ -52,7 +54,7 @@ const HelpDocsPage = lazy(() => import('./modules/admin-gate/HelpDocsPage'));
 const AssetsPage = lazy(() => import('./modules/assets/AssetsPage'));
 const ReportsAccountingPage = lazy(() => import('./modules/admin-gate/ReportsAccountingPage'));
 import GuidebookButton from './components/GuidebookButton';
-import { startInteractiveGuidebook } from './lib/guidebook';
+import { startInteractiveGuidebook, startWorkflowTour, WORKFLOW_TOURS } from './lib/guidebook';
 import { AppSidebar } from './components/layout/AppSidebar';
 import { ThemeSwitch } from './components/layout/ThemeSwitch';
 import { ProfileDropdown } from './components/layout/ProfileDropdown';
@@ -103,28 +105,25 @@ export default function App() {
   });
 
   const roleUpper = String(currentUser?.role || '').toUpperCase();
+  const effectivePerms = useMemo(() => getEffectivePermissions(currentUser), [currentUser]);
   const isAdminOrSupervisor =
-    roleUpper.includes('ADMIN') || roleUpper.includes('SUPERVISOR');
-  const isSecurityReadOnly = roleUpper === 'SECURITY';
-  const readOnlyTabs = [
-    'penerimaan',
-    'stok',
-    'penyimpanan',
-    'picking',
-    'pengiriman',
-    'pos',
-    'retur',
-    'rfid-tag',
-    'master-box',
-    'aset',
-    'rfid-opname',
-  ];
+    roleUpper === 'ADMIN' || effectivePerms.adminUser === 'full';
+  const canManageUsers =
+    roleUpper === 'ADMIN' ||
+    effectivePerms.adminUser === 'full' ||
+    effectivePerms.adminUser === 'view';
+
+  const isTabReadOnly = useCallback(
+    (tabId) => getTabAccess(tabId, effectivePerms) === 'view',
+    [effectivePerms]
+  );
 
   const [showHealthModal, setShowHealthModal] = useState(false);
   const [healthData, setHealthData] = useState(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
   const [lowStockAlerts, setLowStockAlerts] = useState([]);
   const [showAlertsDropdown, setShowAlertsDropdown] = useState(false);
+  const [showGuidePicker, setShowGuidePicker] = useState(false);
   const alertRef = useRef(null);
   const [simulationMode, setSimulationMode] = useState(() => {
     try {
@@ -289,23 +288,116 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (activeTab === 'users' && !isAdminOrSupervisor) {
-      setActiveTab('dashboard');
-    }
-  }, [currentUser, activeTab, isAdminOrSupervisor]);
-
-  const switchTab = (tabId) => {
-    if (tabId === 'users' && !isAdminOrSupervisor) {
+    const onAccountDisabled = (event) => {
+      try {
+        localStorage.removeItem(userStorageKey);
+        localStorage.removeItem(tokenStorageKey);
+      } catch {
+        // ignore
+      }
+      setCurrentUser(null);
       showNotification(
-        'Akses Terbatas: Menu Manajemen User hanya untuk Admin / Supervisor',
+        event?.detail?.message || 'Akun Anda telah dinonaktifkan oleh Admin.',
         'error'
       );
-      return;
-    }
+    };
+    window.addEventListener('digiwms:account-disabled', onAccountDisabled);
+    return () => window.removeEventListener('digiwms:account-disabled', onAccountDisabled);
+  }, [showNotification]);
 
-    setActiveTab(tabId);
-    setSidebarOpen(false);
-  };
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    let active = true;
+
+    const syncSession = () => {
+      fetch(`${API_BASE_URL}/auth/me`)
+        .then(async (res) => {
+          if (!active) return;
+          if (res.status === 403) {
+            const errJson = await res.json().catch(() => ({}));
+            localStorage.removeItem(userStorageKey);
+            localStorage.removeItem(tokenStorageKey);
+            setCurrentUser(null);
+            showNotification(
+              errJson?.message || 'Akun Anda telah dinonaktifkan oleh Admin.',
+              'error'
+            );
+            return;
+          }
+          if (!res.ok) return;
+          const json = await res.json().catch(() => null);
+          const liveUser = json?.data || json?.user;
+          if (!liveUser || !active) return;
+          if (liveUser.is_active === false) {
+            localStorage.removeItem(userStorageKey);
+            localStorage.removeItem(tokenStorageKey);
+            setCurrentUser(null);
+            showNotification('Akun Anda telah dinonaktifkan oleh Admin.', 'error');
+            return;
+          }
+          const prevPermStr = JSON.stringify(currentUser?.custom_permissions || null);
+          const nextPermStr = JSON.stringify(liveUser.custom_permissions || null);
+          if (
+            liveUser.role !== currentUser?.role ||
+            liveUser.full_name !== currentUser?.full_name ||
+            prevPermStr !== nextPermStr
+          ) {
+            const merged = { ...currentUser, ...liveUser };
+            localStorage.setItem(userStorageKey, JSON.stringify(merged));
+            setCurrentUser(merged);
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncSession();
+    const onFocus = () => syncSession();
+    window.addEventListener('focus', onFocus);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncSession();
+      }
+    }, 20000);
+
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+      clearInterval(intervalId);
+    };
+  }, [currentUser?.id, activeTab]);
+
+  useEffect(() => {
+    const access = getTabAccess(activeTab, effectivePerms);
+    if (access === 'none') {
+      setActiveTab('dashboard');
+    }
+  }, [currentUser, activeTab, effectivePerms]);
+
+  const switchTab = useCallback(
+    (tabId) => {
+      const access = getTabAccess(tabId, effectivePerms);
+      if (access === 'none') {
+        showNotification(
+          'Akses Ditolak: Akun Anda tidak memiliki izin untuk membuka halaman ini.',
+          'error'
+        );
+        return;
+      }
+
+      setActiveTab(tabId);
+      setSidebarOpen(false);
+    },
+    [effectivePerms, showNotification]
+  );
+
+  const handleStartWorkflow = useCallback(
+    (workflowId) => {
+      setShowGuidePicker(false);
+      setSidebarOpen(false);
+      startWorkflowTour(workflowId, { switchTab });
+    },
+    [switchTab]
+  );
 
   const handleGlobalSearch = (val) => {
     setGlobalSearch(val);
@@ -338,53 +430,70 @@ export default function App() {
   };
 
   const navGroups = useMemo(() => {
-    const isSecurity = roleUpper === 'SECURITY';
-    const isStaff = roleUpper === 'WAREHOUSE_STAFF';
-    const roBadge = (cond) => (cond ? { badge: 'View', badgeVariant: 'muted' } : {});
+    const decorateItem = (item) => {
+      const access = getTabAccess(item.id, effectivePerms);
+      if (access === 'none') return null;
+      return access === 'view'
+        ? { ...item, badge: 'View', badgeVariant: 'muted' }
+        : item;
+    };
 
-    const systemItems = [
-      ...(isAdminOrSupervisor
-        ? [{ id: 'users', label: 'Manajemen User', icon: Users }]
-        : []),
-      { id: 'laporan', label: 'Laporan & Akuntansi', icon: BarChart3 },
-      { id: 'helpdocs', label: 'Dokumentasi & Panduan', icon: BookOpen },
-      { id: 'pengaturan', label: 'Pengaturan', icon: Settings, ...roBadge(isSecurity || isStaff) },
-      { id: 'flyer', label: 'Flyer Promosi', icon: ImageIcon },
-    ];
-
-    return [
+    const rawGroups = [
       {
-        title: 'Menu Utama',
+        title: 'Utama',
         items: [
           { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-          { id: 'penerimaan', label: 'Penerimaan', icon: Truck, ...roBadge(isSecurity) },
-          { id: 'stok', label: 'Stok Barang', icon: Package, ...roBadge(isSecurity) },
-          { id: 'penyimpanan', label: 'Penyimpanan Rak', icon: MapPin, ...roBadge(isSecurity) },
-          { id: 'stok-rak', label: 'Stok per Rak', icon: Layers },
-          { id: 'picking', label: 'Picking & Packing', icon: ClipboardList, ...roBadge(isSecurity) },
-          { id: 'pengiriman', label: 'Pengiriman', icon: Send, ...roBadge(isSecurity) },
         ],
       },
       {
-        title: 'POS & RFID Gerbang',
+        title: 'Inbound & Penyimpanan',
         items: [
-          { id: 'pos', label: 'Kasir POS', icon: ShoppingCart, ...roBadge(isSecurity) },
-          { id: 'retur', label: 'Retur POS', icon: RotateCcw, ...roBadge(isSecurity) },
-          { id: 'rfid-tag', label: 'Tag & Encoding', icon: Tag, ...roBadge(isSecurity) },
-          { id: 'master-box', label: 'Master Box (Karton)', icon: Boxes, ...roBadge(isSecurity) },
-          { id: 'aset', label: 'Manajemen Aset', icon: Briefcase, ...roBadge(isSecurity) },
-          { id: 'rfid-opname', label: 'Opname Handheld', icon: Radio, ...roBadge(isSecurity) },
-          { id: 'rfid-gate', label: 'Gate & Alarm Live', icon: Siren },
-          { id: 'gate-security', label: 'Keamanan & Pass', icon: ShieldCheck },
-          { id: 'ledger', label: 'Ledger Pergerakan', icon: FileText },
+          { id: 'stok', label: 'Stok Barang', icon: Package },
+          { id: 'penerimaan', label: 'Penerimaan', icon: Truck },
+          { id: 'rfid-tag', label: 'Tag & Encoding', icon: Tag },
+          { id: 'master-box', label: 'Master Box (Karton)', icon: Boxes },
+          { id: 'penyimpanan', label: 'Penyimpanan Rak', icon: MapPin },
         ],
       },
       {
-        title: 'Sistem',
-        items: systemItems,
+        title: 'Outbound & Kasir',
+        items: [
+          { id: 'picking', label: 'Picking & Packing', icon: ClipboardList },
+          { id: 'pengiriman', label: 'Pengiriman', icon: Send },
+          { id: 'pos', label: 'Kasir POS', icon: ShoppingCart },
+          { id: 'retur', label: 'Retur POS', icon: RotateCcw },
+        ],
+      },
+      {
+        title: 'Stok, Audit & Gerbang',
+        items: [
+          { id: 'stok-rak', label: 'Stok per Rak', icon: Layers },
+          { id: 'ledger', label: 'Ledger Pergerakan', icon: FileText },
+          { id: 'rfid-opname', label: 'Opname Handheld', icon: Radio },
+          { id: 'gate-security', label: 'Keamanan & Pass', icon: ShieldCheck },
+          { id: 'rfid-gate', label: 'Gate & Alarm Live', icon: Siren },
+        ],
+      },
+      {
+        title: 'Aset, Laporan & Sistem',
+        items: [
+          { id: 'aset', label: 'Manajemen Aset', icon: Briefcase },
+          { id: 'laporan', label: 'Laporan & Akuntansi', icon: BarChart3 },
+          { id: 'users', label: 'Manajemen User', icon: Users },
+          { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
+          { id: 'helpdocs', label: 'Dokumentasi & Panduan', icon: BookOpen },
+          { id: 'flyer', label: 'Flyer Promosi', icon: ImageIcon },
+        ],
       },
     ];
-  }, [isAdminOrSupervisor]);
+
+    return rawGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.map(decorateItem).filter(Boolean),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [effectivePerms]);
 
   if (!currentUser) {
     return (
@@ -505,7 +614,7 @@ export default function App() {
     }
 
     if (activeTab === 'helpdocs') {
-      return <HelpDocsPage switchTab={switchTab} />;
+      return <HelpDocsPage switchTab={switchTab} onStartWorkflow={handleStartWorkflow} />;
     }
 
     if (activeTab === 'master-box') {
@@ -564,7 +673,7 @@ export default function App() {
         currentUser={currentUser}
         onOpenGuidebook={() => {
           setSidebarOpen(false);
-          setTimeout(() => startInteractiveGuidebook(activeTab), 150);
+          setShowGuidePicker(true);
         }}
         onOpenHealth={openHealthCheckModal}
         onLogout={handleLogout}
@@ -676,7 +785,7 @@ export default function App() {
               )
             )}
 
-            {!isSecurityReadOnly && (
+            {effectivePerms.gudang === 'full' && (
               <Button
                 type="button"
                 size="sm"
@@ -750,7 +859,7 @@ export default function App() {
                     >
                       Lihat Stok
                     </Button>
-                    {!isSecurityReadOnly && (
+                    {effectivePerms.gudang === 'full' && (
                       <Button
                         type="button"
                         size="sm"
@@ -788,7 +897,7 @@ export default function App() {
               currentUser={currentUser}
               onNavigate={switchTab}
               onOpenHealth={openHealthCheckModal}
-              onOpenGuidebook={() => startInteractiveGuidebook(activeTab)}
+              onOpenGuidebook={() => setShowGuidePicker(true)}
               onLogout={handleLogout}
             />
           </div>
@@ -800,10 +909,10 @@ export default function App() {
           className="shadcn-module-scope flex-1 overflow-y-auto px-4 py-6 sm:px-6 custom-scrollbar"
         >
           <div className="mx-auto w-full max-w-7xl">
-            {isSecurityReadOnly && readOnlyTabs.includes(activeTab) && (
+            {isTabReadOnly(activeTab) && (
               <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
                 <span>
-                  <strong>Mode Lihat (Read-Only · Role SECURITY):</strong> Anda dapat memantau data pada halaman ini, namun perubahan/mutasi operasional hanya dapat dilakukan oleh Staff Gudang, Admin, atau Supervisor.
+                  <strong>Mode Lihat (Read-Only · Role {currentUser?.role}):</strong> Anda dapat memantau data pada halaman ini, namun perubahan/mutasi operasional dibatasi oleh hak akses akun Anda.
                 </span>
                 <Badge variant="outline" className="border-amber-400 text-amber-800 shrink-0">
                   Read-Only
@@ -966,6 +1075,108 @@ export default function App() {
               >
                 Tutup
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= DIALOG PEMILIH PANDUAN END-TO-END (WIZARD) ================= */}
+      {showGuidePicker && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4 animate-in fade-in-0"
+          onClick={() => setShowGuidePicker(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border bg-card text-card-foreground p-6 shadow-2xl animate-in zoom-in-95"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 mb-4">
+              <div>
+                <Badge variant="secondary" className="mb-1.5">
+                  Interactive Guidebook Wizard
+                </Badge>
+                <h3 className="text-lg font-semibold tracking-tight">
+                  Pilih Panduan Interaktif DIGI WMS
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Pilih salah satu alur kerja End-to-End — popup akan memandu langkah demi langkah sambil otomatis berpindah halaman sesuai alurnya.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setShowGuidePicker(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/40 p-3.5">
+                <div>
+                  <p className="text-xs font-semibold">Tur Singkat Halaman Saat Ini</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Jelajahi bagian penting pada halaman yang sedang terbuka sekarang.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setShowGuidePicker(false);
+                      setTimeout(() => startInteractiveGuidebook(activeTab), 150);
+                    }}
+                  >
+                    Panduan Halaman Ini
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setShowGuidePicker(false);
+                      switchTab('helpdocs');
+                    }}
+                  >
+                    Buka Dokumentasi
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Alur End-to-End Lintas Halaman
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {WORKFLOW_TOURS.map((tour) => (
+                    <button
+                      key={tour.id}
+                      type="button"
+                      onClick={() => handleStartWorkflow(tour.id)}
+                      className="group rounded-xl border bg-background p-3.5 text-left transition hover:border-primary hover:bg-primary/5"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <Badge variant="outline" className="text-[10px]">
+                          {tour.badge}
+                        </Badge>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                          <Play className="h-3 w-3" />
+                          {tour.steps.length} Langkah
+                        </span>
+                      </div>
+                      <p className="text-xs font-semibold text-foreground group-hover:text-primary">
+                        {tour.title}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground leading-snug">
+                        {tour.routeSummary}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </div>

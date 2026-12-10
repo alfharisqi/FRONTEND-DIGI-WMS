@@ -208,6 +208,7 @@ export function AppSidebar({
                     <button
                       key={item.id}
                       type="button"
+                      data-tour={`sidebar-item-${item.id}`}
                       onClick={() => onSelectTab(item.id)}
                       title={isIconCollapsed ? item.label : undefined}
                       className={cn(

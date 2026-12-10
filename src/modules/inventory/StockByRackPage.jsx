@@ -92,7 +92,7 @@ export default function StockByRackPage({
         accessorKey: 'product_name',
         header: 'Nama Produk',
         cell: ({ row }) => (
-          <span className="font-medium text-foreground">
+          <span title={row.original.product_name || ''} className="block max-w-[200px] sm:max-w-[260px] truncate font-medium text-foreground">
             {row.original.product_name}
           </span>
         ),

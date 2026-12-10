@@ -8,6 +8,15 @@ import App from './App';
 import './config/fetchAuditInterceptor';
 import './index.css';
 
+// Reload otomatis sekali jika browser mencoba memuat chunk hash lama setelah deploy versi baru
+window.addEventListener('vite:preloadError', () => {
+  const key = 'digiwms_preload_reloaded';
+  if (!sessionStorage.getItem(key)) {
+    sessionStorage.setItem(key, '1');
+    window.location.reload();
+  }
+});
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ThemeProvider defaultTheme="light">

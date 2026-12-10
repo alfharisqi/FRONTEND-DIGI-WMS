@@ -17,27 +17,183 @@ const dateText = value => value ? String(value).slice(0, 10) : '—';
 const pathFor = kind => kind === 'product' ? '/products' : kind === 'grn' ? '/inbound/grn' : '/tags';
 function Field({ label, children }) { return <label className="block text-sm text-slate-600"><span className="block text-xs font-semibold mb-1">{label}</span>{children}</label>; }
 function Badge({ value }) { return <span className={`inline-block text-xs px-2.5 py-1 rounded-lg font-semibold ${['DIBATALKAN', 'DAMAGED'].includes(value) ? 'bg-rose-50 text-rose-700' : value === 'MENUNGGU_VERIFIKASI' ? 'bg-amber-50 text-amber-700' : 'bg-cyan-50 text-cyan-700'}`}>{display(value)}</span>; }
-const emptyLine = () => ({ product_id: '', received_qty: 1 });
+const emptyLine = () => ({ product_id: '', received_qty: 1, input_mode: 'PCS', box_count: 1, inner_box_count: 10, qty_per_box: 12 });
+const MAX_TAG_BATCH = 500;
+const BOX_QTY_PRESETS = [
+  { value: 6, label: '½ Lusin (6)' },
+  { value: 12, label: '1 Lusin (12)' },
+  { value: 20, label: '1 Kodi (20)' },
+  { value: 24, label: '2 Lusin (24)' },
+];
+
+function resolveLineMode(line) {
+  if (line?.input_mode === 'MASTER' || line?.input_mode === 'INNER' || line?.input_mode === 'PCS') {
+    return line.input_mode;
+  }
+  if (line?.box_level === 'MASTER' || Number(line?.inner_box_count) > 0) return 'MASTER';
+  if (line?.box_level === 'INNER' || Number(line?.box_count) > 0) return 'INNER';
+  return 'PCS';
+}
+
+function formatLinePackLabel(line) {
+  const boxes = Number(line?.box_count || 0);
+  if (boxes <= 0) return '';
+  const inner = Number(line?.inner_box_count || 0);
+  const qtyPer = Number(line?.qty_per_box || 1);
+  if (line?.box_level === 'MASTER' || inner > 0) {
+    return `${boxes} Master Carton (${inner || 1} Inner × ${qtyPer} Pcs)`;
+  }
+  return `${boxes} Inner Box × ${qtyPer} Pcs`;
+}
 
 function ReceiptLineFields({ lines, products, onChange, expected }) {
   function edit(index, field, value) {
     onChange(lines.map((line, position) => position === index ? { ...line, [field]: value } : line));
   }
+  function patchLine(index, patch) {
+    onChange(lines.map((line, position) => position === index ? { ...line, ...patch } : line));
+  }
+  const totalMaster = lines.reduce((sum, l) => sum + (resolveLineMode(l) === 'MASTER' ? Number(l.box_count) || 0 : 0), 0);
+  const totalInner = lines.reduce((sum, l) => {
+    const m = resolveLineMode(l);
+    if (m === 'INNER') return sum + (Number(l.box_count) || 0);
+    if (m === 'MASTER') return sum + (Number(l.box_count) || 0) * (Number(l.inner_box_count) || 0);
+    return sum;
+  }, 0);
+
   return <div className="space-y-3">
-    <h4 className="text-sm font-semibold text-slate-800">{expected ? 'Hasil hitung fisik per SKU' : 'Rincian penerimaan'}</h4>
-    {lines.map((line, index) => <div className="grid grid-cols-1 items-end gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_8rem_auto]" key={index}>
-      {expected ? <p className="text-sm font-medium text-slate-700">{expected[index].sku} · {expected[index].product_name}<br />Draft {expected[index].received_qty} unit</p>
-        : <Field label={`Produk / SKU ${index + 1}`}><select required className={inputClass} value={String(line.product_id)} onChange={event => edit(index, 'product_id', event.target.value)}>
-          <option value="">Pilih produk</option>
-          {products.map(product => <option value={product.id} key={product.id}>{product.sku} — {product.name}</option>)}
-        </select></Field>}
-      <Field label={`Jumlah ${expected ? 'fisik' : 'diterima'} ${index + 1}`}><input type="number" className={inputClass} required min="1" max="2147483647" step="1"
-        value={line.received_qty} onChange={event => edit(index, 'received_qty', event.target.value)} /></Field>
-      {!expected && <button type="button" disabled={lines.length === 1} className={buttonClass + ' text-rose-700'} onClick={() => onChange(lines.filter((_, position) => index !== position))}>Hapus baris {index + 1}</button>}
-    </div>)}
-    {!expected && <div className="flex items-center justify-between gap-2">
+    <h4 className="text-sm font-semibold text-slate-800">{expected ? 'Hasil hitung fisik per SKU' : 'Rincian penerimaan (Satuan / Inner Box / Master Carton)'}</h4>
+    {lines.map((line, index) => {
+      const mode = expected ? 'PCS' : resolveLineMode(line);
+      const isMaster = mode === 'MASTER';
+      const isInner = mode === 'INNER';
+      const isPackaged = isMaster || isInner;
+      const calcTotal = (bCount, iCount, perInner) =>
+        isMaster ? (Number(bCount) || 0) * (Number(iCount) || 0) * (Number(perInner) || 0) : (Number(bCount) || 0) * (Number(perInner) || 0);
+
+      return <div className="rounded-lg border border-slate-200 p-3 space-y-2.5" key={index}>
+        {!expected && <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex flex-wrap rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-medium">
+            <button
+              type="button"
+              onClick={() => patchLine(index, { input_mode: 'PCS', box_count: 0, inner_box_count: 0, qty_per_box: 1 })}
+              className={`px-2.5 py-1 rounded transition-colors ${mode === 'PCS' ? 'bg-white text-slate-900 shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              Satuan (Pcs)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const bCount = Math.max(1, Number(line.box_count) || 1);
+                const perBox = Math.max(1, Number(line.qty_per_box) || 12);
+                patchLine(index, { input_mode: 'INNER', box_count: bCount, inner_box_count: 0, qty_per_box: perBox, received_qty: bCount * perBox });
+              }}
+              className={`px-2.5 py-1 rounded transition-colors ${isInner ? 'bg-white text-blue-700 shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              Inner Box
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const cCount = Math.max(1, Number(line.box_count) || 1);
+                const iCount = Math.max(1, Number(line.inner_box_count) || 10);
+                const perInner = Math.max(1, Number(line.qty_per_box) || 12);
+                patchLine(index, { input_mode: 'MASTER', box_count: cCount, inner_box_count: iCount, qty_per_box: perInner, received_qty: cCount * iCount * perInner });
+              }}
+              className={`px-2.5 py-1 rounded transition-colors ${isMaster ? 'bg-white text-indigo-700 shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              Master Carton
+            </button>
+          </div>
+          <button type="button" disabled={lines.length === 1} className={buttonClass + ' text-rose-700 py-1 px-2'} onClick={() => onChange(lines.filter((_, position) => index !== position))}>
+            Hapus baris {index + 1}
+          </button>
+        </div>}
+
+        <div className={`grid grid-cols-1 items-end gap-2 ${isMaster ? 'sm:grid-cols-[1fr_5.5rem_6rem_6rem]' : isInner ? 'sm:grid-cols-[1fr_6.5rem_7rem]' : 'sm:grid-cols-[1fr_8rem]'}`}>
+          {expected ? <p className="text-sm font-medium text-slate-700">
+            {expected[index].sku} · {expected[index].product_name}<br />
+            Draft {expected[index].received_qty} unit
+            {formatLinePackLabel(expected[index]) && ` (${formatLinePackLabel(expected[index])})`}
+          </p>
+            : <Field label={`Produk / SKU ${index + 1}`}><select required className={inputClass} value={String(line.product_id)} onChange={event => edit(index, 'product_id', event.target.value)}>
+              <option value="">Pilih produk</option>
+              {products.map(product => <option value={product.id} key={product.id}>{product.sku} — {product.name}</option>)}
+            </select></Field>}
+
+          {isPackaged ? <>
+            <Field label={isMaster ? 'Jml Karton' : 'Jml Inner Box'}><input type="number" className={inputClass} required min="1" max="100000" step="1"
+              value={line.box_count ?? 1} onChange={event => {
+                const raw = event.target.value;
+                const bCount = raw === '' ? '' : Math.max(0, Math.trunc(Number(raw) || 0));
+                patchLine(index, { box_count: bCount, received_qty: calcTotal(bCount, line.inner_box_count, line.qty_per_box) });
+              }} /></Field>
+            {isMaster && (
+              <Field label="Inner / Karton"><input type="number" className={inputClass} required min="1" max="100000" step="1"
+                value={line.inner_box_count ?? 10} onChange={event => {
+                  const raw = event.target.value;
+                  const iCount = raw === '' ? '' : Math.max(0, Math.trunc(Number(raw) || 0));
+                  patchLine(index, { inner_box_count: iCount, received_qty: calcTotal(line.box_count, iCount, line.qty_per_box) });
+                }} /></Field>
+            )}
+            <Field label="Isi / Inner (Pcs)"><input type="number" className={inputClass} required min="1" max="100000" step="1"
+              value={line.qty_per_box ?? 12} onChange={event => {
+                const raw = event.target.value;
+                const perInner = raw === '' ? '' : Math.max(0, Math.trunc(Number(raw) || 0));
+                patchLine(index, { qty_per_box: perInner, received_qty: calcTotal(line.box_count, line.inner_box_count, perInner) });
+              }} /></Field>
+          </> : (
+            <Field label={`Jumlah ${expected ? 'fisik' : 'diterima'} ${index + 1}`}><input type="number" className={inputClass} required min="1" max="2147483647" step="1"
+              value={line.received_qty} onChange={event => edit(index, 'received_qty', event.target.value)} /></Field>
+          )}
+        </div>
+
+        {isPackaged && <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-slate-500 mr-1">Isi/Inner:</span>
+            {BOX_QTY_PRESETS.map(preset => (
+              <button
+                key={preset.value}
+                type="button"
+                onClick={() => {
+                  const bCount = Math.max(1, Number(line.box_count) || 1);
+                  const iCount = isMaster ? Math.max(1, Number(line.inner_box_count) || 10) : 0;
+                  patchLine(index, {
+                    qty_per_box: preset.value,
+                    box_count: bCount,
+                    ...(isMaster ? { inner_box_count: iCount } : {}),
+                    received_qty: isMaster ? bCount * iCount * preset.value : bCount * preset.value,
+                  });
+                }}
+                className={`px-2 py-0.5 rounded border font-medium transition-colors ${
+                  Number(line.qty_per_box) === preset.value
+                    ? (isMaster ? 'border-indigo-400 bg-indigo-50 text-indigo-700' : 'border-blue-400 bg-blue-50 text-blue-700')
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <span className={`font-semibold px-2 py-0.5 rounded-md border ${
+            isMaster
+              ? 'text-indigo-700 bg-indigo-50 border-indigo-200'
+              : 'text-blue-700 bg-blue-50 border-blue-200'
+          }`}>
+            Total = {Number(line.received_qty) || 0} Pcs ({isMaster
+              ? `${line.box_count || 0} Karton × ${line.inner_box_count || 0} Inner × ${line.qty_per_box || 0} Pcs`
+              : `${line.box_count || 0} Inner × ${line.qty_per_box || 0} Pcs`})
+          </span>
+        </div>}
+      </div>;
+    })}
+    {!expected && <div className="flex flex-wrap items-center justify-between gap-2">
       <button type="button" disabled={lines.length >= 200} className={buttonClass + ' bg-slate-100'} onClick={() => onChange([...lines, emptyLine()])}>Tambah baris SKU</button>
-      <strong className="text-sm" aria-live="polite">Total {lines.reduce((sum, line) => sum + (Number(line.received_qty) || 0), 0)} unit</strong>
+      <strong className="text-sm" aria-live="polite">
+        Total {lines.reduce((sum, line) => sum + (Number(line.received_qty) || 0), 0)} unit
+        {(totalMaster > 0 || totalInner > 0) &&
+          ` (${totalMaster > 0 ? `${totalMaster} Karton · ` : ''}${totalInner} Inner Box)`}
+      </strong>
     </div>}
   </div>;
 }
@@ -45,13 +201,41 @@ function ReceiptLineFields({ lines, products, onChange, expected }) {
 function ReceiptProgress({ row }) {
   if (!row.lines?.length) return <p className="my-3 text-sm text-slate-500">Rincian SKU belum tercatat.</p>;
   return <section className="mt-4 rounded-xl border border-slate-200 p-3">
-    <h4 className="text-sm font-semibold">Progres Tagging RFID</h4>
-    <ul className="mt-2 space-y-1 text-sm">
-      {row.lines.map(line => <li className="flex flex-wrap justify-between gap-2" key={line.id}>
-        <span>{line.sku} · {line.product_name}</span><span>{line.tagged_qty}/{line.received_qty} unit</span>
-      </li>)}
+    <h4 className="text-sm font-semibold">Progres Tagging RFID &amp; Master Box</h4>
+    <ul className="mt-2 space-y-1.5 text-sm">
+      {row.lines.map(line => {
+        const packLabel = formatLinePackLabel(line);
+        const isMasterLine = line.box_level === 'MASTER' || Number(line.inner_box_count) > 0;
+        return <li className="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-1 last:border-0 last:pb-0" key={line.id}>
+          <div>
+            <span>{line.sku} · {line.product_name}</span>
+            {packLabel && (
+              <span className={`ml-2 inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                isMasterLine ? 'bg-indigo-50 text-indigo-700' : 'bg-blue-50 text-blue-700'
+              }`}>
+                {packLabel}
+              </span>
+            )}
+          </div>
+          <div className="text-right">
+            <span className="font-semibold">{line.tagged_qty}/{line.received_qty} unit</span>
+            {Number(line.boxed_qty) > 0 && (
+              <span className="block text-[10px] text-slate-500">
+                Tag satuan: {line.tagged_unit_qty ?? 0} · Master Box: {line.boxed_qty}
+              </span>
+            )}
+          </div>
+        </li>;
+      })}
     </ul>
-    <p className="mt-2 border-t pt-2 text-sm font-semibold">Total {row.tagging_progress.tagged}/{row.tagging_progress.total} unit</p>
+    <p className="mt-2 border-t pt-2 text-sm font-semibold">
+      Total {row.tagging_progress.tagged}/{row.tagging_progress.total} unit
+      {Number(row.tagging_progress?.boxed_units) > 0 && (
+        <span className="ml-2 text-xs font-normal text-slate-500">
+          ({row.tagging_progress.tagged_units ?? 0} tag + {row.tagging_progress.boxed_units} box)
+        </span>
+      )}
+    </p>
   </section>;
 }
 function Modal({ title, children, close, busy }) {
@@ -389,7 +573,21 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
     setFormError('');
     setEncoderSim(initialEncoderSim());
     setForm(kind === 'product' ? productForm(row ?? (products.some(product => 'default_location_code' in product) ? { default_location_code: '' } : {})) : kind === 'grn' ? {
-      po_number: row?.po_number ?? '', supplier_name: row?.supplier_name ?? '', receipt_date: row ? dateText(row.receipt_date) : today(), lines: row?.lines?.length ? row.lines : [emptyLine()],
+      po_number: row?.po_number ?? '',
+      supplier_name: row?.supplier_name ?? '',
+      receipt_date: row ? dateText(row.receipt_date) : today(),
+      lines: row?.lines?.length
+        ? row.lines.map(l => {
+            const mode = resolveLineMode(l);
+            return {
+              ...l,
+              input_mode: mode,
+              box_count: mode !== 'PCS' ? Math.max(1, Number(l.box_count) || 1) : 0,
+              inner_box_count: mode === 'MASTER' ? Math.max(1, Number(l.inner_box_count) || 10) : 10,
+              qty_per_box: mode !== 'PCS' ? Math.max(1, Number(l.qty_per_box) || 12) : 12,
+            };
+          })
+        : [emptyLine()],
     } : { product_id: row?.product_id ?? '', type: row ? row.type ?? '' : 'STANDARD_LABEL', epc_custom: '', batch_qty: 1, inbound_purpose: row ? 'SPECIAL' : 'RECEIPT', grn_id: '', grn_line_id: '', ...(row?.status === 'UNASSIGNED' ? { status: 'ENCODED' } : {}) });
     setModal({ action: 'form', kind, row });
   };
@@ -434,45 +632,128 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
         if (['cancel', 'deactivate'].includes(operation)) payload = { reason: form.reason.trim() };
         if (operation === 'replace') payload = { reason: form.reason.trim(), epc: form.epc.trim().toUpperCase() };
       }
-      const batchQty = kind === 'tag' && operation === 'form' && !row ? Math.max(1, Math.min(100, Number(form.batch_qty) || 1)) : 1;
+      let batchQty = 1;
+      if (kind === 'tag' && operation === 'form' && !row) {
+        const requestedQty = Math.max(1, Math.trunc(Number(form.batch_qty) || 1));
+        if (form.inbound_purpose === 'RECEIPT') {
+          const liveReceipt = grns.find(g => String(g.id) === String(form.grn_id));
+          const liveLine = liveReceipt?.lines?.find(l => String(l.id) === String(form.grn_line_id));
+          if (!liveLine) {
+            throw new Error('Pilih baris SKU GRN yang valid sebelum melakukan tagging.');
+          }
+          const liveRemaining = Math.max(0, Number(liveLine.received_qty || 0) - Number(liveLine.tagged_qty || 0));
+          if (liveRemaining <= 0) {
+            throw new Error('Kuota tagging untuk baris SKU ini sudah terpenuhi.');
+          }
+          if (requestedQty > liveRemaining) {
+            throw new Error(`Jumlah tag batch (${requestedQty}) melebihi sisa kuota penerimaan (${liveRemaining} unit).`);
+          }
+          batchQty = Math.min(MAX_TAG_BATCH, liveRemaining, requestedQty);
+        } else {
+          batchQty = Math.min(MAX_TAG_BATCH, requestedQty);
+        }
+      }
       if (kind === 'tag' && operation === 'form' && !row) {
         const selectedProd =
           form.inbound_purpose === 'RECEIPT'
             ? grns.find(g => String(g.id) === String(form.grn_id))?.lines?.find(l => String(l.id) === String(form.grn_line_id))
             : products.find(p => String(p.id) === String(form.product_id));
         const prodLabel = selectedProd ? `${selectedProd.sku} — ${selectedProd.product_name || selectedProd.name}` : 'SKU Terpilih';
-        setEncoderSim({ status: 'writing', total: batchQty, current: 0, rssi: -41, logs: [], encodedTags: [] });
+        setEncoderSim({ status: 'writing', total: batchQty, current: batchQty > 1 ? Math.max(1, Math.floor(batchQty * 0.25)) : 0, rssi: -41, logs: [], encodedTags: [] });
         let created = 0;
-        const stepDelay = batchQty <= 15 ? 140 : 40;
-        for (let idx = 0; idx < batchQty; idx += 1) {
-          const requestedEpc = batchQty === 1 && form.epc_custom.trim() ? form.epc_custom.trim().toUpperCase() : newEpc();
+
+        if (batchQty > 1) {
+          const bulkPayload = { ...payload, count: batchQty };
+          delete bulkPayload.epc_custom;
+          let handledByBulk = false;
+          try {
+            const bulkRes = await inboundRequest('/tags/encode/bulk', 'POST', bulkPayload);
+            const createdTags = Array.isArray(bulkRes?.tags) ? bulkRes.tags : [];
+            created = Number(bulkRes?.count ?? createdTags.length) || batchQty;
+            handledByBulk = true;
+            const nowTime = new Date().toLocaleTimeString('id-ID', { hour12: false });
+            const logs = createdTags
+              .slice(-50)
+              .reverse()
+              .map(t => ({ epc: t.epc, ok: true, time: nowTime, message: 'CRC OK ✓' }));
+            const encodedTags = createdTags
+              .slice()
+              .reverse()
+              .map(t => ({ epc: t.epc, product_name: prodLabel, type: form.type }));
+            if (soundEnabled) playEncoderBeep('ok');
+            setEncoderSim({ status: 'done', total: batchQty, current: created, rssi: -42, logs, encodedTags });
+          } catch (bulkErr) {
+            const msg = String(bulkErr?.message || '');
+            const isNotFound = msg.includes('tidak ditemukan') || msg.includes('404');
+            if (!isNotFound) {
+              if (soundEnabled) playEncoderBeep('err');
+              const nowTime = new Date().toLocaleTimeString('id-ID', { hour12: false });
+              setEncoderSim(prev => ({
+                ...prev,
+                status: 'error',
+                logs: [{ epc: 'BATCH', ok: false, time: nowTime, message: msg || 'Gagal tulis batch' }, ...prev.logs],
+              }));
+              throw bulkErr;
+            }
+          }
+
+          if (!handledByBulk) {
+            for (let idx = 0; idx < batchQty; idx += 1) {
+              const requestedEpc = newEpc();
+              try {
+                const res = await inboundRequest(path, method, { ...payload, epc_custom: requestedEpc });
+                const finalEpc = res?.epc || res?.data?.epc || requestedEpc;
+                created += 1;
+                const nowTime = new Date().toLocaleTimeString('id-ID', { hour12: false });
+                const rssiVal = -39 - Math.floor(Math.random() * 6);
+                setEncoderSim(prev => ({
+                  ...prev,
+                  current: created,
+                  rssi: rssiVal,
+                  logs: [{ epc: finalEpc, ok: true, time: nowTime, message: 'CRC OK ✓' }, ...prev.logs].slice(0, 50),
+                  encodedTags: [{ epc: finalEpc, product_name: prodLabel, type: form.type }, ...prev.encodedTags],
+                }));
+              } catch (loopErr) {
+                if (soundEnabled) playEncoderBeep('err');
+                const nowTime = new Date().toLocaleTimeString('id-ID', { hour12: false });
+                setEncoderSim(prev => ({
+                  ...prev,
+                  status: 'error',
+                  logs: [{ epc: requestedEpc, ok: false, time: nowTime, message: loopErr.message || 'Gagal tulis' }, ...prev.logs],
+                }));
+                throw loopErr;
+              }
+            }
+            if (soundEnabled) playEncoderBeep('ok');
+            setEncoderSim(prev => ({ ...prev, status: 'done', rssi: -42 }));
+          }
+        } else {
+          const requestedEpc = form.epc_custom.trim() ? form.epc_custom.trim().toUpperCase() : newEpc();
           try {
             const res = await inboundRequest(path, method, { ...payload, epc_custom: requestedEpc });
             const finalEpc = res?.epc || res?.data?.epc || requestedEpc;
-            created += 1;
+            created = 1;
             if (soundEnabled) playEncoderBeep('ok');
             const nowTime = new Date().toLocaleTimeString('id-ID', { hour12: false });
-            const rssiVal = -39 - Math.floor(Math.random() * 6);
             setEncoderSim(prev => ({
               ...prev,
-              current: created,
-              rssi: rssiVal,
+              status: 'done',
+              current: 1,
+              rssi: -42,
               logs: [{ epc: finalEpc, ok: true, time: nowTime, message: 'CRC OK ✓' }, ...prev.logs].slice(0, 50),
               encodedTags: [{ epc: finalEpc, product_name: prodLabel, type: form.type }, ...prev.encodedTags],
             }));
-            if (idx < batchQty - 1) await new Promise(r => setTimeout(r, stepDelay));
-          } catch (loopErr) {
+          } catch (singleErr) {
             if (soundEnabled) playEncoderBeep('err');
             const nowTime = new Date().toLocaleTimeString('id-ID', { hour12: false });
             setEncoderSim(prev => ({
               ...prev,
               status: 'error',
-              logs: [{ epc: requestedEpc, ok: false, time: nowTime, message: loopErr.message || 'Gagal tulis' }, ...prev.logs],
+              logs: [{ epc: requestedEpc, ok: false, time: nowTime, message: singleErr.message || 'Gagal tulis' }, ...prev.logs],
             }));
-            throw loopErr;
+            throw singleErr;
           }
         }
-        setEncoderSim(prev => ({ ...prev, status: 'done', rssi: -42 }));
         notify(batchQty > 1 ? `Registrasi batch berhasil: ${created} tag RFID simulasi dibuat sekaligus.` : 'Tag RFID simulasi berhasil ditulis & didaftarkan.');
       } else {
         await inboundRequest(path, method, payload);
@@ -499,6 +780,13 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
       ].sort(),
     [products, customCategories]
   );
+  const supplierSuggestions = useMemo(
+    () =>
+      [...new Set(grns.map((row) => String(row.supplier_name || '').trim()).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b, 'id-ID')
+      ),
+    [grns]
+  );
   const addCustomCategory = () => {
     const trimmed = newCatInput.trim();
     if (!trimmed) return;
@@ -518,7 +806,10 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
     {(kind === 'product' || (kind === 'grn' && row.status === 'MENUNGGU_VERIFIKASI' && row.has_sku_lines) || (kind === 'tag' && ['UNASSIGNED', 'ENCODED'].includes(row.status))) && <button type="button" disabled={busy} onClick={() => openForm(kind, row)} className="text-xs font-medium text-primary hover:underline disabled:opacity-50">Edit</button>}
     {kind === 'product' && <button type="button" disabled={busy} onClick={() => action(kind, row, 'delete')} className="text-xs font-medium text-destructive hover:underline">Hapus</button>}
     {kind === 'grn' && row.status === 'MENUNGGU_VERIFIKASI' && <>{row.has_sku_lines && <button type="button" disabled={busy} onClick={() => action(kind, row, 'verify')} className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline">Verifikasi</button>}<button type="button" disabled={busy} onClick={() => action(kind, row, 'cancel')} className="text-xs font-medium text-destructive hover:underline">Batalkan</button></>}
-    {kind === 'grn' && row.status === 'SELESAI' && row.tagging_progress && row.tagging_progress.tagged < row.tagging_progress.total && switchTab && <button type="button" onClick={() => switchTab('rfid-tag')} className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Lanjut Tagging →</button>}
+    {kind === 'grn' && row.status === 'SELESAI' && row.tagging_progress && row.tagging_progress.tagged < row.tagging_progress.total && switchTab && <>
+      <button type="button" onClick={() => switchTab('rfid-tag')} className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Lanjut Tagging →</button>
+      <button type="button" onClick={() => switchTab('master-box')} className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">+ Master Box →</button>
+    </>}
     {kind === 'tag' && ['UNASSIGNED', 'ENCODED'].includes(row.status) && <button type="button" disabled={busy} onClick={() => action(kind, row, 'deactivate')} className="text-xs font-medium text-destructive hover:underline">Tandai Rusak</button>}
     {kind === 'tag' && row.status === 'ENCODED' && row.inbound_purpose && <button type="button" disabled={busy} onClick={() => action(kind, row, 'replace')} className="text-xs font-medium text-primary hover:underline">Ganti EPC</button>}
     {kind === 'tag' && <button type="button" onClick={() => printRfidLabels([{ epc: row.epc, sku: row.sku, productName: row.product_name, badge: display(row.type) }], { title: `Label RFID ${row.epc}`, size: 'tag' })} className="text-xs font-medium text-slate-700 hover:underline">Cetak Label</button>}
@@ -529,7 +820,7 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
     if (kind === 'product') {
       return [
         { accessorKey: 'sku', header: 'SKU / Kode', cell: ({ row }) => <span className="font-mono font-semibold text-foreground">{row.original.sku}</span> },
-        { accessorKey: 'name', header: 'Nama Barang', cell: ({ row }) => <span className="font-medium text-foreground">{row.original.name}</span> },
+        { accessorKey: 'name', header: 'Nama Barang', cell: ({ row }) => <span title={row.original.name || ''} className="block max-w-[200px] sm:max-w-[260px] truncate font-medium text-foreground">{row.original.name}</span> },
         { accessorKey: 'category', header: 'Kategori' },
         {
           id: 'location_rack',
@@ -556,7 +847,35 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
         { accessorKey: 'po_number', header: 'No. PO / Ref', cell: ({ row }) => <span className="font-mono font-semibold">{row.original.po_number}</span> },
         { accessorKey: 'supplier_name', header: 'Supplier', cell: ({ row }) => <span className="font-medium">{row.original.supplier_name}</span> },
         { accessorKey: 'receipt_date', header: 'Tanggal Masuk', cell: ({ row }) => <span className="whitespace-nowrap font-mono">{dateText(row.original.receipt_date)}</span> },
-        { accessorKey: 'total_qty', header: 'Jumlah Unit', cell: ({ row }) => `${row.original.total_qty} Unit` },
+        {
+          accessorKey: 'total_qty',
+          header: 'Jumlah Unit',
+          cell: ({ row }) => {
+            const rowLines = Array.isArray(row.original.lines) ? row.original.lines : [];
+            const masterCount = rowLines.reduce(
+              (sum, l) => sum + (resolveLineMode(l) === 'MASTER' ? Number(l.box_count || 0) : 0),
+              0
+            );
+            const innerCount = rowLines.reduce(
+              (sum, l) => sum + (resolveLineMode(l) === 'INNER' ? Number(l.box_count || 0) : 0),
+              0
+            );
+            const parts = [
+              masterCount > 0 ? `${masterCount} Master Carton` : '',
+              innerCount > 0 ? `${innerCount} Inner Box` : '',
+            ].filter(Boolean);
+            return (
+              <div>
+                <span>{row.original.total_qty} Unit</span>
+                {parts.length > 0 && (
+                  <span className="block text-[10px] font-medium text-blue-600 dark:text-blue-400">
+                    ({parts.join(' · ')})
+                  </span>
+                )}
+              </div>
+            );
+          },
+        },
         { accessorKey: 'rfid_tagging_status', header: 'Status RFID', cell: ({ row }) => <Badge value={row.original.rfid_tagging_status} /> },
         { accessorKey: 'status', header: 'Status Penerimaan', cell: ({ row }) => <Badge value={row.original.status} /> },
         { id: 'actions', header: 'Aksi', enableSorting: false, enableHiding: false, cell: ({ row }) => rowActions(row.original) },
@@ -564,7 +883,7 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
     }
     return [
       { accessorKey: 'epc', header: 'EPC Tag (Hex)', cell: ({ row }) => <span className="font-mono font-semibold">{row.original.epc}</span> },
-      { accessorKey: 'product_name', header: 'Barang / SKU', cell: ({ row }) => <div><p className="font-medium">{display(row.original.product_name)}</p><span className="text-[11px] text-muted-foreground font-mono">{display(row.original.sku)}</span></div> },
+      { accessorKey: 'product_name', header: 'Barang / SKU', cell: ({ row }) => <div className="max-w-[200px] sm:max-w-[260px]"><p title={display(row.original.product_name)} className="font-medium truncate">{display(row.original.product_name)}</p><span className="text-[11px] text-muted-foreground font-mono">{display(row.original.sku)}</span></div> },
       { accessorKey: 'type', header: 'Tipe Tag', cell: ({ row }) => row.original.type ? display(row.original.type) : row.original.type_label },
       { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Badge value={row.original.status} /> },
       { accessorKey: 'created_at', header: 'Tanggal Registrasi', cell: ({ row }) => <span className="whitespace-nowrap font-mono">{dateText(row.original.created_at)}</span> },
@@ -590,6 +909,12 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
 
   const productSelector = <Field label="Produk / SKU"><select aria-label="Produk / SKU" required className={inputClass} value={String(form.product_id ?? '')} onChange={e => change('product_id', e.target.value)}><option value="">Pilih produk</option>{products.map(row => <option key={row.id} value={String(row.id)}>{row.sku} — {row.name}</option>)}</select></Field>;
   const selectedReceipt = grns.find(row => String(row.id) === String(form.grn_id));
+  const selectedReceiptLine = selectedReceipt?.lines?.find(line => String(line.id) === String(form.grn_line_id));
+  const remainingLineQuota =
+    !modal?.row && form.inbound_purpose === 'RECEIPT' && selectedReceiptLine
+      ? Math.max(0, Number(selectedReceiptLine.received_qty || 0) - Number(selectedReceiptLine.tagged_qty || 0))
+      : null;
+  const maxBatchQty = remainingLineQuota !== null ? Math.min(MAX_TAG_BATCH, remainingLineQuota) : MAX_TAG_BATCH;
   const textField = (key, label, attributes = {}) => <Field label={label}><input className={inputClass} required value={form[key] ?? ''} onChange={event => change(key, event.target.value)} {...attributes} /></Field>;
   const modalTitle = modal && (modal.action === 'detail' ? 'Detail ' : modal.action === 'form' ? `${modal.row ? 'Edit' : 'Tambah'} ` : '') + (modal.action === 'delete' ? 'Hapus Produk' : modal.action === 'verify' ? 'Verifikasi Penerimaan' : modal.action === 'cancel' ? 'Batalkan GRN' : modal.action === 'deactivate' ? 'Tandai Tag Rusak' : modal.action === 'replace' ? 'Ganti EPC Simulasi' : modal.kind === 'product' ? 'Master Produk / SKU' : modal.kind === 'grn' ? 'Penerimaan GRN' : 'Tag RFID — Simulasi');
   const detailFields = modal?.kind === 'product' ? [['id', 'ID Produk'], ['sku', 'SKU'], ['name', 'Nama Barang'], ['category', 'Kategori'], ['price', 'Harga'], ['min_stock_alert', 'Minimum Stok'], ['current_stock', 'Stok Tercatat'], ['default_location_code', 'Lokasi Default']] : modal?.kind === 'grn' ? [['id', 'ID GRN'], ['po_number', 'Nomor PO'], ['supplier_name', 'Supplier'], ['receipt_date', 'Tanggal'], ['total_qty', 'Jumlah Unit'], ['status', 'Status'], ['rfid_tagging_status', 'Status RFID'], ['verified_at', 'Waktu Verifikasi']] : [['id', 'ID Tag'], ['epc', 'EPC'], [tagTypeDetailField(modal?.row), 'Tipe'], ['status', 'Status'], ['product_id', 'ID Produk'], ['sku', 'SKU'], ['product_name', 'Produk'], ['grn_id', 'ID GRN'], ['created_at', 'Tanggal Registrasi']];
@@ -680,7 +1005,47 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
           <div className="grid grid-cols-2 gap-4">{textField('price', 'Harga Satuan (Rp)', { type: 'number', min: 0, max: 9999999999.99, step: '0.01' })}{textField('min_stock_alert', 'Minimum Stok', { type: 'number', min: 0, max: 2147483647, step: 1 })}</div>
           {'default_location_code' in form && textField('default_location_code', 'Lokasi Default (opsional)', { required: false, maxLength: 100 })}
         </> : modal.kind === 'grn' ? <>
-          {textField('po_number', 'Nomor PO / Surat Jalan', { maxLength: 50 })}{textField('supplier_name', 'Nama Supplier', { maxLength: 150 })}
+          {textField('po_number', 'Nomor PO / Surat Jalan', { maxLength: 50 })}
+          <Field label="Nama Supplier">
+            <input
+              className={inputClass}
+              required
+              maxLength={150}
+              list="inbound-suppliers"
+              autoComplete="off"
+              placeholder="Pilih supplier yang sudah ada atau ketik baru..."
+              value={form.supplier_name ?? ''}
+              onChange={event => change('supplier_name', event.target.value)}
+            />
+            <datalist id="inbound-suppliers">
+              {supplierSuggestions.map(supplier => (
+                <option key={supplier} value={supplier} />
+              ))}
+            </datalist>
+            {supplierSuggestions.length > 0 && (() => {
+              const q = String(form.supplier_name || '').trim().toLowerCase();
+              const matched = supplierSuggestions
+                .filter(s => !q || s.toLowerCase().includes(q))
+                .filter(s => s.toLowerCase() !== q)
+                .slice(0, 6);
+              if (matched.length === 0) return null;
+              return (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] text-slate-500">Rekomendasi:</span>
+                  {matched.map(supplier => (
+                    <button
+                      key={supplier}
+                      type="button"
+                      onClick={() => change('supplier_name', supplier)}
+                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 transition-colors"
+                    >
+                      {supplier}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+          </Field>
           {textField('receipt_date', 'Tanggal Penerimaan', { type: 'date' })}
           <ReceiptLineFields lines={form.lines} products={products} onChange={lines => change('lines', lines)} />
         </> : <>
@@ -728,17 +1093,34 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
             <option value="SPECIAL">Skenario khusus — Supervisor</option>
           </select></Field>}
           {!modal.row && form.inbound_purpose === 'RECEIPT' ? <>
-            <Field label="GRN terverifikasi"><select required className={inputClass} value={form.grn_id} onChange={event => setForm(previous => ({ ...previous, grn_id: event.target.value, grn_line_id: '' }))}>
-              <option value="">Pilih GRN</option>{grns.filter(row => row.status === 'SELESAI' && row.has_sku_lines).map(row => <option key={row.id} value={row.id}>{row.po_number} — {row.supplier_name}</option>)}
+            <Field label="GRN terverifikasi"><select required className={inputClass} value={form.grn_id} onChange={event => setForm(previous => ({ ...previous, grn_id: event.target.value, grn_line_id: '', batch_qty: 1 }))}>
+              <option value="">Pilih GRN</option>{grns.filter(row => row.status === 'SELESAI' && row.has_sku_lines).map(row => <option key={row.id} value={row.id} disabled={Boolean(row.tagging_progress && row.tagging_progress.tagged >= row.tagging_progress.total)}>{row.po_number} — {row.supplier_name}{row.tagging_progress ? ` (${row.tagging_progress.tagged}/${row.tagging_progress.total})` : ''}</option>)}
             </select></Field>
-            <Field label="Baris SKU GRN"><select required className={inputClass} disabled={!selectedReceipt} value={form.grn_line_id} onChange={event => change('grn_line_id', event.target.value)}>
-              <option value="">Pilih baris SKU</option>{selectedReceipt?.lines.map(line => <option key={line.id} value={line.id} disabled={line.tagged_qty >= line.received_qty}>{line.sku} — {line.product_name} · {line.tagged_qty}/{line.received_qty}</option>)}
+            <Field label="Baris SKU GRN"><select required className={inputClass} disabled={!selectedReceipt} value={form.grn_line_id} onChange={event => {
+              const nextLineId = event.target.value;
+              const nextLine = selectedReceipt?.lines?.find(l => String(l.id) === String(nextLineId));
+              const nextRem = nextLine ? Math.max(0, Number(nextLine.received_qty || 0) - Number(nextLine.tagged_qty || 0)) : null;
+              setForm(previous => ({
+                ...previous,
+                grn_line_id: nextLineId,
+                batch_qty: nextRem !== null && nextRem > 0 ? Math.min(Number(previous.batch_qty) || 1, Math.min(MAX_TAG_BATCH, nextRem)) : 1,
+              }));
+            }}>
+              <option value="">Pilih baris SKU</option>{selectedReceipt?.lines.map(line => <option key={line.id} value={line.id} disabled={Number(line.tagged_qty || 0) >= Number(line.received_qty || 0)}>{line.sku} — {line.product_name} · {line.tagged_qty}/{line.received_qty}</option>)}
             </select></Field>
           </> : productSelector}
           <Field label="Tipe Tag"><select aria-label="Tipe Tag" required className={inputClass} value={form.type} onChange={e => change('type', e.target.value)}><option value="">Pilih tipe tag</option>{typeOptions.map(type => <option key={type} value={type}>{display(type)}</option>)}</select></Field>
           {!modal.row && <>
-            <Field label="Jumlah Tag Batch (1 - 100)"><div className="flex items-center gap-2"><input type="number" min={1} max={100} required className={inputClass + ' w-28'} value={form.batch_qty ?? 1} onChange={e => change('batch_qty', e.target.value)} /><span className="text-[11px] text-slate-500">{Number(form.batch_qty) > 1 ? `Auto-generate ${form.batch_qty} EPC unik sekaligus` : 'Mode satuan (bisa isi EPC manual)'}</span></div></Field>
-            {Number(form.batch_qty || 1) <= 1 && <Field label="EPC 96-bit — 24 Digit Hexadecimal"><div className="flex gap-2"><input className={inputClass + ' font-mono min-w-0'} value={form.epc_custom} onChange={e => change('epc_custom', e.target.value.toUpperCase())} pattern="[0-9A-Fa-f]{24}" maxLength={24} placeholder={simulationMode ? 'Kosongkan untuk generate di backend' : 'Scan EPC dari reader fisik...'} />{simulationMode && <button type="button" onClick={() => change('epc_custom', newEpc())} className={`${buttonClass} bg-slate-200`}>Generate</button>}</div></Field>}
+            <Field label={remainingLineQuota !== null ? `Jumlah Tag Batch (1 - ${Math.max(1, maxBatchQty)} · sisa kuota ${remainingLineQuota})` : `Jumlah Tag Batch (1 - ${MAX_TAG_BATCH})`}><div className="flex items-center gap-2"><input type="number" min={1} max={Math.max(1, maxBatchQty)} required disabled={remainingLineQuota === 0} className={inputClass + ' w-28'} value={form.batch_qty ?? 1} onChange={e => {
+              const raw = e.target.value;
+              if (raw === '') { change('batch_qty', ''); return; }
+              const parsed = Math.trunc(Number(raw));
+              if (!Number.isFinite(parsed)) return;
+              const clamped = maxBatchQty > 0 ? Math.min(maxBatchQty, Math.max(1, parsed)) : 1;
+              change('batch_qty', clamped);
+            }} /><span className="text-[11px] text-slate-500">{remainingLineQuota === 0 ? 'Kuota tagging untuk baris SKU ini sudah penuh.' : Number(form.batch_qty) > 1 ? `Auto-generate ${form.batch_qty} EPC unik sekaligus` : 'Mode satuan (bisa isi EPC manual)'}</span></div></Field>
+            {remainingLineQuota === 0 && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">Kuota tagging baris SKU ini sudah penuh ({selectedReceiptLine?.tagged_qty}/{selectedReceiptLine?.received_qty}). Pilih baris SKU atau GRN lain.</p>}
+            {Number(form.batch_qty || 1) <= 1 && remainingLineQuota !== 0 && <Field label="EPC 96-bit — 24 Digit Hexadecimal"><div className="flex gap-2"><input className={inputClass + ' font-mono min-w-0'} value={form.epc_custom} onChange={e => change('epc_custom', e.target.value.toUpperCase())} pattern="[0-9A-Fa-f]{24}" maxLength={24} placeholder={simulationMode ? 'Kosongkan untuk generate di backend' : 'Scan EPC dari reader fisik...'} />{simulationMode && <button type="button" onClick={() => change('epc_custom', newEpc())} className={`${buttonClass} bg-slate-200`}>Generate</button>}</div></Field>}
           </>}
         </> : <>
           <p className="text-sm text-slate-600">{modal.action === 'delete' ? `Hapus produk ${modal.row.sku}? Backend akan menolak jika memiliki relasi transaksi.` : modal.action === 'verify' ? `Konfirmasi penerimaan fisik ${modal.row.po_number}? Setelah verifikasi, data penting GRN dikunci. Status RFID tetap mengikuti proses tagging.` : modal.action === 'cancel' ? `Batalkan ${modal.row.po_number}? Riwayat GRN tetap tersimpan. Penerimaan dengan transaksi stok harus melalui reversal terotorisasi.` : modal.action === 'replace' ? `Ganti EPC simulasi ${modal.row.epc} sebelum Putaway. EPC lama dan alasannya tersimpan.` : `Tandai EPC ${modal.row.epc} sebagai DAMAGED? EPC dan seluruh riwayat tetap disimpan.`}</p>
@@ -755,7 +1137,18 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
                 type="button"
                 onClick={() => {
                   setEncoderSim(initialEncoderSim());
-                  change('epc_custom', '');
+                  setForm(prev => {
+                    const next = { ...prev, epc_custom: '' };
+                    if (prev.inbound_purpose === 'RECEIPT') {
+                      if (remainingLineQuota !== null && remainingLineQuota <= 0) {
+                        next.grn_line_id = '';
+                        next.batch_qty = 1;
+                      } else if (remainingLineQuota !== null) {
+                        next.batch_qty = Math.min(Number(prev.batch_qty) || 1, Math.min(MAX_TAG_BATCH, remainingLineQuota));
+                      }
+                    }
+                    return next;
+                  });
                 }}
                 className={`${buttonClass} bg-slate-100 text-slate-700 hover:bg-slate-200`}
               >
@@ -784,7 +1177,7 @@ export default function InboundTaggingPage({ activeMenu = 'penerimaan', lastEven
           ) : (
             <>
               <button type="button" disabled={busy} onClick={close} className={`${buttonClass} bg-slate-100 text-slate-700`}>Batal</button>
-              <button type="submit" disabled={busy} className={`${buttonClass} bg-blue-600 text-white`}>
+              <button type="submit" disabled={busy || (modal.action === 'form' && modal.kind === 'tag' && !modal.row && remainingLineQuota === 0)} className={`${buttonClass} bg-blue-600 text-white`}>
                 {busy
                   ? 'Menulis Chip EPC...'
                   : modal.action === 'form'
